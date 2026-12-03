@@ -12,7 +12,7 @@ struct ContentView: View {
 
                 HStack(spacing: 6) {
                     Image(systemName: assistant.connectivityMonitor.status.systemImage)
-                    Text("\(assistant.networkStatusText) / \(assistant.assistantMode.displayName)")
+                    Text("(assistant.networkStatusText) / (assistant.assistantMode.displayName)")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -108,51 +108,6 @@ struct ContentView: View {
     }
 }
 
-private struct AvatarView: View {
-    let state: AvatarState
-
-    var body: some View {
-        VStack(spacing: 8) {
-            ZStack {
-                Circle()
-                    .fill(.thinMaterial)
-                    .frame(width: 86, height: 86)
-
-                Image(systemName: iconName)
-                    .font(.system(size: 38))
-                    .symbolEffect(
-                        .pulse,
-                        options: .repeating,
-                        isActive: state == .thinking || state == .speaking
-                    )
-            }
-
-            Text(stateText)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.top, 12)
-    }
-
-    private var iconName: String {
-        switch state {
-        case .idle: return "sparkles"
-        case .listening: return "waveform"
-        case .thinking: return "brain.head.profile"
-        case .speaking: return "bubble.left.and.bubble.right.fill"
-        }
-    }
-
-    private var stateText: String {
-        switch state {
-        case .idle: return "待機中"
-        case .listening: return "聞いています"
-        case .thinking: return "考えています"
-        case .speaking: return "話しています"
-        }
-    }
-}
-
 private struct SettingsView: View {
     @Environment(.dismiss) private var dismiss
     @EnvironmentObject private var assistant: AssistantViewModel
@@ -160,6 +115,17 @@ private struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("相棒モード") {
+                    Toggle(
+                        "実行結果を逐一表示",
+                        isOn: $assistant.companionPreferences.showRoutineActionResults
+                    )
+
+                    Text("オフにすると、STLAは通常の内部処理や成功した操作結果を会話へ逐一表示せず、自然な相棒として応答します。失敗や権限不足など、対応が必要な情報は表示します。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("音声") {
                     Toggle(
                         "音声出力",
@@ -184,7 +150,7 @@ private struct SettingsView: View {
 
                 Section("接続") {
                     Label(
-                        "\(assistant.networkStatusText)",
+                        "(assistant.networkStatusText)",
                         systemImage: assistant.connectivityMonitor.status.systemImage
                     )
                     Text("基本会話はローカル優先で動作します。オンライン機能は接続時だけ利用する設計です。")
@@ -193,7 +159,7 @@ private struct SettingsView: View {
                 }
 
                 Section("記憶") {
-                    Text("保存された記憶: \(assistant.memoryStore.memories.count)件")
+                    Text("保存された記憶: (assistant.memoryStore.memories.count)件")
                     Button("記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
                     }
