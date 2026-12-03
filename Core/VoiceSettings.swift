@@ -25,9 +25,35 @@ final class VoiceSettings: ObservableObject {
         didSet { UserDefaults.standard.set(gender.rawValue, forKey: Keys.gender) }
     }
 
+    @Published var locationAwarenessEnabled: Bool {
+        didSet { UserDefaults.standard.set(locationAwarenessEnabled, forKey: Keys.locationAwareness) }
+    }
+
+    @Published var publicPlaceQuietMode: Bool {
+        didSet { UserDefaults.standard.set(publicPlaceQuietMode, forKey: Keys.publicQuiet) }
+    }
+
+    @Published var schoolQuietHoursEnabled: Bool {
+        didSet { UserDefaults.standard.set(schoolQuietHoursEnabled, forKey: Keys.schoolQuiet) }
+    }
+
+    @Published var schoolQuietStartMinutes: Int {
+        didSet { UserDefaults.standard.set(schoolQuietStartMinutes, forKey: Keys.schoolStart) }
+    }
+
+    @Published var schoolQuietEndMinutes: Int {
+        didSet { UserDefaults.standard.set(schoolQuietEndMinutes, forKey: Keys.schoolEnd) }
+    }
+
     init() {
-        isEnabled = UserDefaults.standard.object(forKey: Keys.enabled) as? Bool ?? false
-        gender = VoiceGender(rawValue: UserDefaults.standard.string(forKey: Keys.gender) ?? "") ?? .female
+        let defaults = UserDefaults.standard
+        isEnabled = defaults.object(forKey: Keys.enabled) as? Bool ?? false
+        gender = VoiceGender(rawValue: defaults.string(forKey: Keys.gender) ?? "") ?? .female
+        locationAwarenessEnabled = defaults.object(forKey: Keys.locationAwareness) as? Bool ?? true
+        publicPlaceQuietMode = defaults.object(forKey: Keys.publicQuiet) as? Bool ?? false
+        schoolQuietHoursEnabled = defaults.object(forKey: Keys.schoolQuiet) as? Bool ?? true
+        schoolQuietStartMinutes = defaults.object(forKey: Keys.schoolStart) as? Int ?? (8 * 60 + 30)
+        schoolQuietEndMinutes = defaults.object(forKey: Keys.schoolEnd) as? Int ?? (16 * 60)
     }
 
     func preferredJapaneseVoice() -> AVSpeechSynthesisVoice? {
@@ -43,8 +69,26 @@ final class VoiceSettings: ObservableObject {
         }
     }
 
+    func isWithinSchoolQuietHours(now: Date = .now, calendar: Calendar = .current) -> Bool {
+        guard schoolQuietHoursEnabled else { return false }
+        let weekday = calendar.component(.weekday, from: now)
+        guard (2...6).contains(weekday) else { return false }
+
+        let components = calendar.dateComponents([.hour, .minute], from: now)
+        let current = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        if schoolQuietStartMinutes <= schoolQuietEndMinutes {
+            return current >= schoolQuietStartMinutes && current < schoolQuietEndMinutes
+        }
+        return current >= schoolQuietStartMinutes || current < schoolQuietEndMinutes
+    }
+
     private enum Keys {
         static let enabled = "STLA.voice.enabled"
         static let gender = "STLA.voice.gender"
+        static let locationAwareness = "STLA.voice.locationAwareness"
+        static let publicQuiet = "STLA.voice.publicPlaceQuiet"
+        static let schoolQuiet = "STLA.voice.schoolQuietHours"
+        static let schoolStart = "STLA.voice.schoolQuietStartMinutes"
+        static let schoolEnd = "STLA.voice.schoolQuietEndMinutes"
     }
 }
