@@ -6,7 +6,7 @@ import Foundation
 final class VoiceManager: ObservableObject {
     @Published var isVoiceEnabled = false
     @Published var selectedGender: VoiceGender = .female
-    @Published private(set) var speechEnvironmentDescription = "周囲の状況を確認していません"
+    var speechEnvironmentDescription: String { environmentMonitor.statusDescription }
 
     let contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
@@ -15,7 +15,6 @@ final class VoiceManager: ObservableObject {
     init() {
         isVoiceEnabled = contextSettings.isEnabled
         selectedGender = contextSettings.gender
-        refreshEnvironmentDescription()
     }
 
     func setVoiceEnabled(_ enabled: Bool) {
@@ -38,12 +37,10 @@ final class VoiceManager: ObservableObject {
         } else {
             environmentMonitor.stop()
         }
-        refreshEnvironmentDescription()
     }
 
     func requestLocationPermissionIfNeeded() {
         environmentMonitor.start()
-        refreshEnvironmentDescription()
     }
 
     func speak(_ text: String) {
@@ -74,16 +71,13 @@ final class VoiceManager: ObservableObject {
         synthesizer.stopSpeaking(at: .immediate)
     }
 
-    private func refreshEnvironmentDescription() {
-        speechEnvironmentDescription = environmentMonitor.statusDescription
-    }
 }
 
 @MainActor
 private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
     private(set) var latestSpeed: CLLocationSpeed?
-    private(set) var authorizationStatus: CLAuthorizationStatus
+    private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
     var shouldSuppressSpeech: Bool {
         guard let speed = latestSpeed, speed >= 1.6 else { return false }
@@ -107,8 +101,8 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     }
 
     override init() {
-        authorizationStatus = locationManager.authorizationStatus
         super.init()
+        authorizationStatus = locationManager.authorizationStatus
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         locationManager.distanceFilter = 25
