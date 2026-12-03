@@ -14,6 +14,7 @@ final class AssistantViewModel: ObservableObject {
     @Published var isProcessing = false
     @Published private(set) var avatarState: AvatarState = .idle
     @Published private(set) var pendingConversationTranslation: ConversationTranslationRequest?
+    @Published private(set) var pendingOnlineSearch: OnlineSearchRequest?
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -22,11 +23,13 @@ final class AssistantViewModel: ObservableObject {
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
     let companionPreferences = CompanionPreferences()
+    private let onlineSearchProvider: OnlineSearchProvider
 
     private let engine: LocalAIEngine
 
-    init(engine: LocalAIEngine? = nil) {
+    init(engine: LocalAIEngine? = nil, onlineSearchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider()) {
         self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
+        self.onlineSearchProvider = onlineSearchProvider
         actionRegistry.register(OpenSettingsAction())
         actionRegistry.register(ProtectedExampleAction())
     }
@@ -55,6 +58,21 @@ final class AssistantViewModel: ObservableObject {
             isProcessing = true
             avatarState = .thinking
             pendingConversationTranslation = request
+            return
+        }
+
+        if let request = makeOnlineSearchRequest(from: input) {
+            isProcessing = true
+            avatarState = .thinking
+            pendingOnlineSearch = request
+            Task {
+                do {
+                    let results = try await onlineSearchProvider.search(query: request.query)
+                    completeOnlineSearch(results)
+                } catch {
+                    failOnlineSearch(error)
+                }
+            }
             return
         }
 
@@ -87,6 +105,32 @@ final class AssistantViewModel: ObservableObject {
             storeMemoryIfRequested(input)
             avatarState = .idle
         }
+    }
+
+    func completeOnlineSearch(_ results: [OnlineSearchResult]) {
+        guard let request = pendingOnlineSearch else { return }
+
+        pendingOnlineSearch = nil
+        let response = OnlineSearchFormatter.format(query: request.query, results: results)
+        messages.append(AssistantMessage(role: .assistant, text: response))
+        avatarState = .speaking
+        voiceManager.speak(response)
+        isProcessing = false
+        avatarState = .idle
+    }
+
+    func failOnlineSearch(_ error: Error) {
+        guard pendingOnlineSearch != nil else { return }
+
+        pendingOnlineSearch = nil
+        messages.append(
+            AssistantMessage(
+                role: .system,
+                text: "オンライン検索に失敗しました: \(error.localizedDescription)"
+            )
+        )
+        isProcessing = false
+        avatarState = .idle
     }
 
     func completeConversationTranslation(_ translatedText: String) {
@@ -163,6 +207,39 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
+    private func makeOnlineSearchRequest(
+        from input: String
+    ) -> OnlineSearchRequest? {
+        let prefixes = [
+            "検索して:",
+            "検索して：",
+            "調べて:",
+            "調べて：",
+            "検索:",
+            "検索：",
+            "について調べて",
+            "について検索して"
+        ]
+
+        for prefix in prefixes {
+            if input.hasPrefix(prefix) {
+                let query = String(input.dropFirst(prefix.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !query.isEmpty else { return nil }
+                return OnlineSearchRequest(query: query)
+            }
+        }
+
+        if input.hasSuffix("について調べて") {
+            let query = String(input.dropLast("について調べて".count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return nil }
+            return OnlineSearchRequest(query: query)
+        }
+
+        return nil
+    }
+
     private func makeConversationTranslationRequest(
         from input: String
     ) -> ConversationTranslationRequest? {
@@ -231,4 +308,10 @@ struct ConversationTranslationRequest: Identifiable {
     let id = UUID()
     let sourceText: String
     let targetLanguage: TranslationLanguage
+}
+
+
+struct OnlineSearchRequest: Identifiable {
+    let id = UUID()
+    let query: String
 }
