@@ -25,6 +25,15 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 4)
 
+                if let speakerStatus = assistant.speakerStatusMessage {
+                    Text(speakerStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
+                }
+
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(assistant.messages) { message in
@@ -47,6 +56,19 @@ struct ContentView: View {
                 Divider()
 
                 HStack(spacing: 8) {
+                    Button {
+                        assistant.identifyCurrentSpeaker()
+                    } label: {
+                        Image(systemName: "person.crop.circle.badge.checkmark")
+                            .font(.system(size: 25))
+                    }
+                    .accessibilityLabel("声で会話相手を確認")
+                    .disabled(
+                        assistant.isProcessing
+                        || assistant.speechInput.isListening
+                        || !assistant.administratorAuthenticator.voiceIdentityManager.canIdentifySpeakers
+                    )
+
                     Button {
                         if assistant.speechInput.isListening {
                             assistant.useSpeechTranscript()
@@ -300,6 +322,10 @@ private struct AdministratorView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var assistant: AssistantViewModel
     @State private var authenticating = false
+    @State private var knownPersonName = ""
+    @State private var knownPersonRelationship: KnownPersonRelationship = .friend
+    @State private var knownPersonConsentConfirmed = false
+    @State private var registeringKnownPerson = false
 
     var body: some View {
         NavigationStack {
@@ -314,7 +340,7 @@ private struct AdministratorView: View {
                      : "声で管理者確認を行います")
                     .font(.headline)
 
-                Text("顔認証は使用しません。管理者の声の特徴・話し方・抑揚を使ってローカルで確認します。")
+                Text("顔認証は使用しません。登録した声の特徴を端末内で照合します。友人・家族の登録は本人の明示的な同意が必要です。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -383,6 +409,90 @@ private struct AdministratorView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
+
+                    GroupBox("友人・家族の声登録") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("登録する本人に、声の特徴をこのiPhone内に保存して会話相手の確認に使うことを説明し、本人の明示的な同意を得てください。本人がその場にいる状態で登録します。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            TextField("呼び名（40文字以内）", text: $knownPersonName)
+                                .textFieldStyle(.roundedBorder)
+
+                            Picker("関係", selection: $knownPersonRelationship) {
+                                ForEach(KnownPersonRelationship.allCases) { relationship in
+                                    Text(relationship.displayName).tag(relationship)
+                                }
+                            }
+
+                            Toggle(
+                                "本人から声の登録・照合への同意を得ています",
+                                isOn: $knownPersonConsentConfirmed
+                            )
+
+                            if assistant.administratorAuthenticator.voiceIdentityManager.isEnrolling {
+                                let manager = assistant.administratorAuthenticator.voiceIdentityManager
+                                if let prompt = manager.knownPersonEnrollmentPrompts.first(where: { $0.id == manager.enrollmentStep }) {
+                                    Text("登録 \(manager.enrollmentStep) / \(manager.knownPersonEnrollmentPrompts.count)")
+                                        .font(.caption.bold())
+                                    Text("本人が次の言葉を話してください：\(prompt.text)")
+                                        .font(.caption)
+                                }
+                                ProgressView(
+                                    value: Double(assistant.administratorAuthenticator.voiceIdentityManager.enrollmentStep),
+                                    total: Double(max(assistant.administratorAuthenticator.voiceIdentityManager.knownPersonEnrollmentPrompts.count, 1))
+                                )
+                            }
+
+                            Button(registeringKnownPerson ? "声を登録中…" : "同意を確認して声を登録") {
+                                registeringKnownPerson = true
+                                Task {
+                                    let succeeded = await assistant.administratorAuthenticator.enrollKnownPersonVoice(
+                                        name: knownPersonName,
+                                        relationship: knownPersonRelationship,
+                                        consentConfirmed: knownPersonConsentConfirmed
+                                    )
+                                    registeringKnownPerson = false
+                                    if succeeded {
+                                        knownPersonName = ""
+                                        knownPersonConsentConfirmed = false
+                                    }
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(
+                                registeringKnownPerson
+                                || knownPersonName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || !knownPersonConsentConfirmed
+                            )
+
+                            Text("声の生データは保存せず、短い録音から端末限定の特徴量を作成します。登録は最大20人です。")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
+                            if !assistant.administratorAuthenticator.voiceIdentityManager.knownPeople.isEmpty {
+                                Divider()
+                                Text("登録済み")
+                                    .font(.subheadline.bold())
+                                ForEach(assistant.administratorAuthenticator.voiceIdentityManager.knownPeople) { person in
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(person.displayName)
+                                            Text(person.relationship.displayName)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Button("削除", role: .destructive) {
+                                            assistant.administratorAuthenticator.removeKnownPersonVoice(id: person.id)
+                                        }
+                                        .font(.caption)
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
 
                 if let errorMessage = assistant.administratorAuthenticator.errorMessage {
