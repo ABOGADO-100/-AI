@@ -8,7 +8,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                AvatarView(state: assistant.avatarState)
+                AvatarCharacterView(state: assistant.avatarState)
 
                 HStack(spacing: 6) {
                     Image(systemName: assistant.connectivityMonitor.status.systemImage)
