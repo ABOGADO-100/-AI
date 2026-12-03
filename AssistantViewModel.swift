@@ -55,10 +55,10 @@ final class AssistantViewModel: ObservableObject {
             } else {
                 prompt = """
                 参考にできるユーザー記憶:
-                (memoryContext)
+                \(memoryContext)
 
                 今回のユーザー入力:
-                (input)
+                \(input)
                 """
             }
 
