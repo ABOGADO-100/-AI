@@ -1,10 +1,16 @@
 import SwiftUI
+import Translation
 
 struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantViewModel
     @State private var showingSettings = false
     @State private var showingAdmin = false
     @State private var showingTranslation = false
+    @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
+        source: nil,
+        target: Locale.Language(identifier: "ja"),
+        preferredStrategy: .highFidelity
+    )
 
     var body: some View {
         NavigationStack {
@@ -111,6 +117,25 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingTranslation) {
                 TranslationView()
+            }
+            .onChange(of: assistant.pendingConversationTranslation?.id) { _, _ in
+                guard let request = assistant.pendingConversationTranslation else { return }
+
+                conversationTranslationConfiguration = TranslationSession.Configuration(
+                    source: nil,
+                    target: request.targetLanguage.localeLanguage,
+                    preferredStrategy: .highFidelity
+                )
+            }
+            .translationTask(conversationTranslationConfiguration) { session in
+                guard let request = assistant.pendingConversationTranslation else { return }
+
+                do {
+                    let response = try await session.translate(request.sourceText)
+                    assistant.completeConversationTranslation(response.targetText)
+                } catch {
+                    assistant.failConversationTranslation(error)
+                }
             }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
