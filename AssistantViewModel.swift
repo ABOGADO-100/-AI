@@ -92,18 +92,21 @@ final class AssistantViewModel: ObservableObject {
 
         Task {
             let memoryContext = memoryStore.context()
+            let humorContext = memoryStore.humorContext()
             let prompt: String
 
-            if memoryContext.isEmpty {
+            var contextSections: [String] = []
+            if !memoryContext.isEmpty {
+                contextSections.append("長期記憶:\n\\(memoryContext)")
+            }
+            if !humorContext.isEmpty {
+                contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\\(humorContext)")
+            }
+
+            if contextSections.isEmpty {
                 prompt = input
             } else {
-                prompt = """
-                参考にできるユーザー記憶:
-                \(memoryContext)
-
-                今回のユーザー入力:
-                \(input)
-                """
+                prompt = contextSections.joined(separator: "\n\n") + "\n\n今回のユーザー入力:\n" + input
             }
 
             let response = await engine.generateResponse(for: prompt)
@@ -311,7 +314,18 @@ final class AssistantViewModel: ObservableObject {
     }
 
     private func storeMemoryIfRequested(_ input: String) {
-        if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
+        if input.hasPrefix("ミーム") || input.hasPrefix("ネットミーム") || input.hasPrefix("ギャグ") || input.hasPrefix("ネタ") {
+            let memory = input
+                .replacingOccurrences(of: "ネットミーム", with: "")
+                .replacingOccurrences(of: "ミーム", with: "")
+                .replacingOccurrences(of: "ギャグ", with: "")
+                .replacingOccurrences(of: "ネタ", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if !memory.isEmpty {
+                memoryStore.add(memory, kind: .humor)
+            }
+        } else if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
             let memory = input
                 .replacingOccurrences(of: "覚えといて", with: "")
                 .replacingOccurrences(of: "覚えて", with: "")
