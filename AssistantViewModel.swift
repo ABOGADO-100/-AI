@@ -218,7 +218,11 @@ final class AssistantViewModel: ObservableObject {
 
             switch result {
             case .administrator:
-                speakerStatusMessage = "管理者として確認候補が一致しました。次の1回の応答に適用します。"
+                if administratorAuthenticator.isAuthenticated {
+                    speakerStatusMessage = "管理者の声と一致する候補です。次の1回の応答に適用します。"
+                } else {
+                    speakerStatusMessage = "管理者の声と一致する候補ですが、管理者専用情報を使うには管理者画面で認証してください。"
+                }
             case .knownPerson(let person):
                 speakerStatusMessage = "\(person.displayName)さん（\(person.relationship.displayName)）として確認候補が一致しました。管理者専用情報は共有しません。"
             case .unknown:
