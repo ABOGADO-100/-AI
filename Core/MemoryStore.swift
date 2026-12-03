@@ -35,6 +35,16 @@ final class MemoryStore: ObservableObject {
         save()
     }
 
+    func forget(_ text: String) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+
+        memories.removeAll {
+            $0.text.localizedCaseInsensitiveContains(value)
+        }
+        save()
+    }
+
     func clear() {
         memories.removeAll()
         save()
