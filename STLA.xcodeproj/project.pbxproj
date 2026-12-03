@@ -1,0 +1,127 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000001 /* STLAApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000001 /* STLAApp.swift */; };
+		100000000000000000000002 /* AssistantViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000002 /* AssistantViewModel.swift */; };
+		100000000000000000000003 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* ContentView.swift */; };
+		100000000000000000000004 /* AvatarCharacterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000004 /* AvatarCharacterView.swift */; };
+		100000000000000000000005 /* AssistantMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* AssistantMessage.swift */; };
+		100000000000000000000006 /* AssistantPersonality.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* AssistantPersonality.swift */; };
+		100000000000000000000007 /* LocalAIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* LocalAIEngine.swift */; };
+		100000000000000000000008 /* AppleFoundationLocalAIEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* AppleFoundationLocalAIEngine.swift */; };
+		100000000000000000000009 /* AIEngineFactory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000009 /* AIEngineFactory.swift */; };
+		10000000000000000000000A /* VoiceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000A /* VoiceManager.swift */; };
+		10000000000000000000000B /* VoiceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000B /* VoiceSettings.swift */; };
+		10000000000000000000000C /* SpeechInputManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000C /* SpeechInputManager.swift */; };
+		10000000000000000000000D /* MemoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000D /* MemoryStore.swift */; };
+		10000000000000000000000E /* AdministratorAuthenticator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000E /* AdministratorAuthenticator.swift */; };
+		10000000000000000000000F /* AvatarState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20000000000000000000000F /* AvatarState.swift */; };
+		100000000000000000000010 /* ConnectivityMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000010 /* ConnectivityMonitor.swift */; };
+		100000000000000000000011 /* AssistantMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* AssistantMode.swift */; };
+		100000000000000000000012 /* OnlineInfoProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000012 /* OnlineInfoProvider.swift */; };
+		100000000000000000000013 /* STLAAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000013 /* STLAAction.swift */; };
+		100000000000000000000014 /* STLAAppShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000014 /* STLAAppShortcuts.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000001 /* STLAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STLAApp.swift; sourceTree = "<group>"; };
+		200000000000000000000002 /* AssistantViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantViewModel.swift; sourceTree = "<group>"; };
+		200000000000000000000003 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		200000000000000000000004 /* AvatarCharacterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarCharacterView.swift; sourceTree = "<group>"; };
+		200000000000000000000005 /* AssistantMessage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantMessage.swift; sourceTree = "<group>"; };
+		200000000000000000000006 /* AssistantPersonality.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantPersonality.swift; sourceTree = "<group>"; };
+		200000000000000000000007 /* LocalAIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalAIEngine.swift; sourceTree = "<group>"; };
+		200000000000000000000008 /* AppleFoundationLocalAIEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleFoundationLocalAIEngine.swift; sourceTree = "<group>"; };
+		200000000000000000000009 /* AIEngineFactory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIEngineFactory.swift; sourceTree = "<group>"; };
+		20000000000000000000000A /* VoiceManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceManager.swift; sourceTree = "<group>"; };
+		20000000000000000000000B /* VoiceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceSettings.swift; sourceTree = "<group>"; };
+		20000000000000000000000C /* SpeechInputManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechInputManager.swift; sourceTree = "<group>"; };
+		20000000000000000000000D /* MemoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoryStore.swift; sourceTree = "<group>"; };
+		20000000000000000000000E /* AdministratorAuthenticator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdministratorAuthenticator.swift; sourceTree = "<group>"; };
+		20000000000000000000000F /* AvatarState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarState.swift; sourceTree = "<group>"; };
+		200000000000000000000010 /* ConnectivityMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectivityMonitor.swift; sourceTree = "<group>"; };
+		200000000000000000000011 /* AssistantMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantMode.swift; sourceTree = "<group>"; };
+		200000000000000000000012 /* OnlineInfoProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineInfoProvider.swift; sourceTree = "<group>"; };
+		200000000000000000000013 /* STLAAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STLAAction.swift; sourceTree = "<group>"; };
+		200000000000000000000014 /* STLAAppShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STLAAppShortcuts.swift; sourceTree = "<group>"; };
+		200000000000000000000015 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000016 /* STLA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = STLA.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		300000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		400000000000000000000001 = {isa = PBXGroup; children = (400000000000000000000002, 400000000000000000000003, 400000000000000000000004, 400000000000000000000005, 400000000000000000000006, ); sourceTree = "<group>"; };
+		400000000000000000000002 /* STLA */ = {isa = PBXGroup; children = (200000000000000000000001, 200000000000000000000002, 200000000000000000000003, 200000000000000000000004, ); path = .; sourceTree = "<group>"; };
+		400000000000000000000003 /* Core */ = {isa = PBXGroup; children = (200000000000000000000006, 200000000000000000000007, 200000000000000000000008, 200000000000000000000009, 20000000000000000000000A, 20000000000000000000000B, 20000000000000000000000C, 20000000000000000000000D, 20000000000000000000000E, 20000000000000000000000F, 200000000000000000000010, 200000000000000000000011, 200000000000000000000012, 200000000000000000000013, ); path = Core; sourceTree = "<group>"; };
+		400000000000000000000004 /* Models */ = {isa = PBXGroup; children = (200000000000000000000005, ); path = Models; sourceTree = "<group>"; };
+		400000000000000000000005 /* AppIntents */ = {isa = PBXGroup; children = (200000000000000000000014, ); path = AppIntents; sourceTree = "<group>"; };
+		400000000000000000000006 /* STLA */ = {isa = PBXGroup; children = (200000000000000000000015, ); path = STLA; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		500000000000000000000001 /* STLA */ = {isa = PBXNativeTarget; buildConfigurationList = 600000000000000000000002; buildPhases = (300000000000000000000001, 700000000000000000000001, ); buildRules = (); dependencies = (); name = STLA; productName = STLA; productReference = 200000000000000000000016; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		500000000000000000000002 /* Project object */ = {isa = PBXProject; attributes = { LastUpgradeCheck = 2600; TargetAttributes = { 500000000000000000000001 = { CreatedOnToolsVersion = 26.0; }; }; }; buildConfigurationList = 600000000000000000000001; compatibilityVersion = "Xcode 15.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, ja, Base, ); mainGroup = 400000000000000000000001; productRefGroup = 400000000000000000000006; projectDirPath = ""; projectRoot = ""; targets = (500000000000000000000001, ); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		700000000000000000000001 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		700000000000000000000002 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001, 100000000000000000000002, 100000000000000000000003, 100000000000000000000004, 100000000000000000000005, 100000000000000000000006, 100000000000000000000007, 100000000000000000000008, 100000000000000000000009, 10000000000000000000000A, 10000000000000000000000B, 10000000000000000000000C, 10000000000000000000000D, 10000000000000000000000E, 10000000000000000000000F, 100000000000000000000010, 100000000000000000000011, 100000000000000000000012, 100000000000000000000013, 100000000000000000000014, ); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		800000000000000000000001 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CLANG_ENABLE_MODULES = YES;
+			CLANG_ENABLE_OBJC_ARC = YES;
+			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = "";
+			GENERATE_INFOPLIST_FILE = NO;
+			INFOPLIST_FILE = STLA/Info.plist;
+			IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+			PRODUCT_BUNDLE_IDENTIFIER = "com.stla.ai";
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SWIFT_VERSION = 5.0;
+			TARGETED_DEVICE_FAMILY = 1;
+			SWIFT_EMIT_LOC_STRINGS = YES;
+		}; name = Debug; };
+		800000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CLANG_ENABLE_MODULES = YES;
+			CLANG_ENABLE_OBJC_ARC = YES;
+			CODE_SIGN_STYLE = Automatic;
+			DEVELOPMENT_TEAM = "";
+			GENERATE_INFOPLIST_FILE = NO;
+			INFOPLIST_FILE = STLA/Info.plist;
+			IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+			PRODUCT_BUNDLE_IDENTIFIER = "com.stla.ai";
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SWIFT_VERSION = 5.0;
+			TARGETED_DEVICE_FAMILY = 1;
+			SWIFT_EMIT_LOC_STRINGS = YES;
+		}; name = Release; };
+		800000000000000000000003 /* Debug Project */ = {isa = XCBuildConfiguration; buildSettings = { }; name = Debug; };
+		800000000000000000000004 /* Release Project */ = {isa = XCBuildConfiguration; buildSettings = { }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		600000000000000000000001 /* Project configurations */ = {isa = XCConfigurationList; buildConfigurations = (800000000000000000000003, 800000000000000000000004, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		600000000000000000000002 /* Target configurations */ = {isa = XCConfigurationList; buildConfigurations = (800000000000000000000001, 800000000000000000000002, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 500000000000000000000002 /* Project object */;
+}
