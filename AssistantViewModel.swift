@@ -17,12 +17,16 @@ final class AssistantViewModel: ObservableObject {
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
     let administratorAuthenticator = AdministratorAuthenticator()
-    let connectivityMonitor = ConnectivityMonitor()\n    let actionRegistry = STLAActionRegistry()
+    let connectivityMonitor = ConnectivityMonitor()
+    let actionRegistry = STLAActionRegistry()
+    let companionPreferences = CompanionPreferences()
 
     private let engine: LocalAIEngine
 
     init(engine: LocalAIEngine? = nil) {
-        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()\n        actionRegistry.register(OpenSettingsAction())\n        actionRegistry.register(ProtectedExampleAction())
+        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
+        actionRegistry.register(OpenSettingsAction())
+        actionRegistry.register(ProtectedExampleAction())
     }
 
     var assistantMode: AssistantMode {
@@ -55,10 +59,10 @@ final class AssistantViewModel: ObservableObject {
             } else {
                 prompt = """
                 参考にできるユーザー記憶:
-                \(memoryContext)
+                (memoryContext)
 
                 今回のユーザー入力:
-                \(input)
+                (input)
                 """
             }
 
@@ -98,8 +102,14 @@ final class AssistantViewModel: ObservableObject {
                 identifier: action.identifier,
                 context: context
             )
-            messages.append(AssistantMessage(role: .system, text: result))
+
+            // 相棒感を優先し、通常の成功結果は会話へ逐一流さない。
+            // 実行そのものは行い、必要な場合だけ設定で表示できる。
+            if companionPreferences.showRoutineActionResults {
+                messages.append(AssistantMessage(role: .system, text: result))
+            }
         } catch {
+            // 失敗や権限不足は、ユーザーが状況を把握できるよう短く通知する。
             messages.append(
                 AssistantMessage(
                     role: .system,
