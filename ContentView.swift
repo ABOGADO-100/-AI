@@ -11,6 +11,16 @@ struct ContentView: View {
                         ForEach(assistant.messages) { message in
                             MessageBubble(message: message)
                         }
+
+                        if assistant.isProcessing {
+                            HStack {
+                                ProgressView()
+                                Text("STLAが考え中…")
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                            }
+                            .padding(.horizontal)
+                        }
                     }
                     .padding()
                 }
@@ -18,6 +28,17 @@ struct ContentView: View {
                 Divider()
 
                 HStack(spacing: 8) {
+                    Button {
+                        if assistant.speechInput.isListening {
+                            assistant.useSpeechTranscript()
+                        } else {
+                            assistant.speechInput.startListening()
+                        }
+                    } label: {
+                        Image(systemName: assistant.speechInput.isListening ? "stop.circle.fill" : "mic.circle.fill")
+                            .font(.system(size: 30))
+                    }
+
                     TextField("STLAに話しかける", text: $assistant.inputText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
@@ -31,6 +52,13 @@ struct ContentView: View {
                     .disabled(assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assistant.isProcessing)
                 }
                 .padding()
+
+                if !assistant.speechInput.transcript.isEmpty {
+                    Text("認識中: " + assistant.speechInput.transcript)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
+                }
             }
             .navigationTitle("STLA")
             .toolbar {
@@ -38,6 +66,9 @@ struct ContentView: View {
                     Toggle("音声", isOn: $assistant.voiceManager.isVoiceEnabled)
                         .labelsHidden()
                 }
+            }
+            .task {
+                _ = await assistant.speechInput.requestPermissions()
             }
         }
     }
