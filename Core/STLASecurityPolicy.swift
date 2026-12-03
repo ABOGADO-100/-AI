@@ -37,6 +37,18 @@ enum STLASecurityPolicy {
         return normalized.count <= 300
     }
 
+    static func redactThirdPartyResponse(_ text: String) -> String {
+        let sensitiveTerms = [
+            "パスワード", "APIキー", "認証トークン", "秘密鍵",
+            "管理者の記憶", "管理者情報", "認証情報", "内部設定"
+        ]
+
+        let lines = text.components(separatedBy: .newlines)
+        return lines.filter { line in
+            !sensitiveTerms.contains { line.localizedCaseInsensitiveContains($0) }
+        }.joined(separator: "\n")
+    }
+
     static func privacyInstructions(isAdministrator: Bool) -> String {
         if isAdministrator {
             return """
