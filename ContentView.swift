@@ -252,15 +252,37 @@ private struct AdministratorView: View {
 
                 if !assistant.administratorAuthenticator.isAuthenticated {
                     if !assistant.administratorAuthenticator.voiceIdentityManager.isEnrolled {
-                        Button(authenticating ? "声を登録中…" : "管理者の声を登録") {
-                            authenticating = true
-                            Task {
-                                _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
-                                authenticating = false
+                        VStack(spacing: 10) {
+                            if assistant.administratorAuthenticator.voiceIdentityManager.isEnrolling {
+                                let step = assistant.administratorAuthenticator.voiceIdentityManager.enrollmentStep
+                                let prompts = assistant.administratorAuthenticator.voiceIdentityManager.enrollmentPrompts
+                                if let prompt = prompts.first(where: { $0.id == step }) {
+                                    Text("登録 \(step) / \(prompts.count)")
+                                        .font(.subheadline.bold())
+                                    Text("次の言葉を自然に話してください")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text("「\(prompt.text)」")
+                                        .font(.headline)
+                                        .multilineTextAlignment(.center)
+                                }
+                                ProgressView(
+                                    value: Double(step),
+                                    total: Double(max(assistant.administratorAuthenticator.voiceIdentityManager.enrollmentPrompts.count, 1))
+                                )
+                                .padding(.horizontal)
                             }
+
+                            Button(authenticating ? "声を登録中…" : "管理者の声を登録") {
+                                authenticating = true
+                                Task {
+                                    _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
+                                    authenticating = false
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(authenticating)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(authenticating)
                     } else {
                         Button(authenticating ? "声を確認中…" : "声で管理者確認") {
                             authenticating = true
