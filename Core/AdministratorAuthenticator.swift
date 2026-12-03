@@ -5,9 +5,16 @@ import LocalAuthentication
 @MainActor
 final class AdministratorAuthenticator: ObservableObject {
     @Published private(set) var isAuthenticated = false
+    @Published private(set) var authenticatedAt: Date?
+    @Published private(set) var sessionExpiresAt: Date?
     @Published var errorMessage: String?
 
     let voiceIdentityManager = VoiceIdentityManager()
+
+    // Administrator access is intentionally short-lived. This prevents an
+    // unlocked session from becoming a permanent trust decision.
+    private let sessionLifetime: TimeInterval = 15 * 60
+    private var expirationTask: Task<Void, Never>?
 
     func authenticate() async -> Bool {
         let context = LAContext()
@@ -24,8 +31,11 @@ final class AdministratorAuthenticator: ObservableObject {
                 .deviceOwnerAuthentication,
                 localizedReason: "STLAの管理者機能を利用するために認証します。"
             )
-            isAuthenticated = success
-            errorMessage = nil
+            if success {
+                establishAdministratorSession()
+            } else {
+                clearAdministratorSession()
+            }
             return success
         } catch {
             isAuthenticated = false
@@ -84,7 +94,50 @@ final class AdministratorAuthenticator: ObservableObject {
     }
 
     func lock() {
-        isAuthenticated = false
+        clearAdministratorSession()
         errorMessage = nil
+    }
+
+    func refreshSessionIfNeeded() {
+        guard isAuthenticated else { return }
+        guard let expiresAt = sessionExpiresAt, expiresAt > .now else {
+            clearAdministratorSession()
+            errorMessage = "管理者セッションの有効期限が切れました。"
+            return
+        }
+    }
+
+    private func establishAdministratorSession() {
+        expirationTask?.cancel()
+        isAuthenticated = true
+        authenticatedAt = .now
+        sessionExpiresAt = .now.addingTimeInterval(sessionLifetime)
+
+        expirationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await Task.sleep(
+                    nanoseconds: UInt64(self.sessionLifetime * 1_000_000_000)
+                )
+            } catch {
+                return
+            }
+
+            guard !Task.isCancelled else { return }
+            self.clearAdministratorSession()
+            self.errorMessage = "管理者セッションの有効期限が切れました。"
+        }
+    }
+
+    private func clearAdministratorSession() {
+        expirationTask?.cancel()
+        expirationTask = nil
+        isAuthenticated = false
+        authenticatedAt = nil
+        sessionExpiresAt = nil
+    }
+
+    deinit {
+        expirationTask?.cancel()
     }
 }
