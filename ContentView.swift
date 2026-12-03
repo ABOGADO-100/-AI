@@ -8,11 +8,11 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                AvatarCharacterView(state: assistant.avatarState)
+                AnimatedAvatarCharacterView(state: assistant.avatarState)
 
                 HStack(spacing: 6) {
                     Image(systemName: assistant.connectivityMonitor.status.systemImage)
-                    Text("(assistant.networkStatusText) / (assistant.assistantMode.displayName)")
+                    Text("\(assistant.networkStatusText) / \(assistant.assistantMode.displayName)")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -150,7 +150,7 @@ private struct SettingsView: View {
 
                 Section("接続") {
                     Label(
-                        "(assistant.networkStatusText)",
+                        assistant.networkStatusText,
                         systemImage: assistant.connectivityMonitor.status.systemImage
                     )
                     Text("基本会話はローカル優先で動作します。オンライン機能は接続時だけ利用する設計です。")
@@ -159,7 +159,7 @@ private struct SettingsView: View {
                 }
 
                 Section("記憶") {
-                    Text("保存された記憶: (assistant.memoryStore.memories.count)件")
+                    Text("保存された記憶: \(assistant.memoryStore.memories.count)件")
                     Button("記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
                     }
