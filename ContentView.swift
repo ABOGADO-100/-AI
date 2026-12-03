@@ -6,7 +6,6 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingAdmin = false
     @State private var showingTranslation = false
-    @Environment(\.scenePhase) private var scenePhase
     @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
@@ -141,14 +140,6 @@ struct ContentView: View {
             .task {
                 _ = await assistant.speechInput.requestPermissions()
             }
-            .onChange(of: scenePhase) { _, phase in
-                if phase != .active {
-                    // Lock administrator context whenever STLA leaves the foreground.
-                    // This is deliberately conservative: a third party may receive
-                    // the unlocked device while the app is backgrounded.
-                    assistant.administratorAuthenticator.lock()
-                }
-            }
         }
     }
 }
@@ -237,58 +228,57 @@ private struct SettingsView: View {
 }
 
 private struct AdministratorView: View {
-    @Environment(.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var assistant: AssistantViewModel
     @State private var authenticating = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                Image(systemName: assistant.administratorAuthenticator.isAuthenticated
-                      ? "checkmark.shield.fill"
-                      : "lock.shield")
-                    .font(.system(size: 56))
+                VoiceAuthenticationAvatarView(
+                    isActive: authenticating,
+                    isAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                )
 
                 Text(assistant.administratorAuthenticator.isAuthenticated
                      ? "管理者として認証済み"
-                     : "管理者認証が必要です")
+                     : "声で管理者確認を行います")
                     .font(.headline)
 
-                if !assistant.administratorAuthenticator.isAuthenticated {
-                    Button(authenticating ? "認証中…" : "Face ID / 端末認証") {
-                        authenticating = true
-                        Task {
-                            _ = await assistant.administratorAuthenticator.authenticate()
-                            authenticating = false
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(authenticating)
-                } else {
-                    Button("声を登録") {
-                        Task {
-                            _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
-                        }
-                    }
-                    .buttonStyle(.borderedProminent)
+                Text("顔認証は使用しません。管理者の声の特徴・話し方・抑揚を使ってローカルで確認します。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
 
-                    if assistant.administratorAuthenticator.voiceIdentityManager.isEnrolled {
-                        Button("声で管理者確認") {
+                if !assistant.administratorAuthenticator.isAuthenticated {
+                    if !assistant.administratorAuthenticator.voiceIdentityManager.isEnrolled {
+                        Button(authenticating ? "声を登録中…" : "管理者の声を登録") {
+                            authenticating = true
                             Task {
-                                _ = await assistant.administratorAuthenticator.authenticateByVoice()
+                                _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
+                                authenticating = false
                             }
                         }
-                        .buttonStyle(.bordered)
-
-                        Button("登録した声を削除", role: .destructive) {
-                            assistant.administratorAuthenticator.removeVoiceEnrollment()
+                        .buttonStyle(.borderedProminent)
+                        .disabled(authenticating)
+                    } else {
+                        Button(authenticating ? "声を確認中…" : "声で管理者確認") {
+                            authenticating = true
+                            Task {
+                                _ = await assistant.administratorAuthenticator.authenticateByVoice()
+                                authenticating = false
+                            }
                         }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(authenticating)
                     }
+                } else {
+                    Text("管理者セッションは時間経過では失効しません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
-                    if let errorMessage = assistant.administratorAuthenticator.errorMessage {
-                        Text(errorMessage)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    Button("登録した声を削除", role: .destructive) {
+                        assistant.administratorAuthenticator.removeVoiceEnrollment()
                     }
 
                     Button("ロック") {
@@ -302,6 +292,13 @@ private struct AdministratorView: View {
                         }
                     }
                     .buttonStyle(.borderedProminent)
+                }
+
+                if let errorMessage = assistant.administratorAuthenticator.errorMessage {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
 
                 Spacer()
@@ -319,32 +316,41 @@ private struct AdministratorView: View {
     }
 }
 
-private struct MessageBubble: View {
-    let message: AssistantMessage
+private struct VoiceAuthenticationAvatarView: View {
+    let isActive: Bool
+    let isAuthenticated: Bool
 
     var body: some View {
-        HStack {
-            if message.role == .assistant {
-                Text(message.text)
-                    .padding(12)
-                    .background(.thinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                Spacer(minLength: 40)
-            } else if message.role == .system {
-                Text(message.text)
+        ZStack {
+            Circle()
+                .fill(.thinMaterial)
+                .frame(width: 150, height: 150)
+
+            VStack(spacing: 8) {
+                // Closed eyes: the avatar behaves modestly while offering its hand.
+                HStack(spacing: 22) {
+                    Capsule()
+                        .frame(width: 18, height: 3)
+                    Capsule()
+                        .frame(width: 18, height: 3)
+                }
+
+                Image(systemName: isAuthenticated
+                      ? "checkmark.circle.fill"
+                      : "hand.raised.fill")
+                    .font(.system(size: 48))
+                    .symbolEffect(.pulse, isActive: isActive)
+
+                Text(isAuthenticated ? "確認しました" : "声をお聞かせください")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(10)
-                    .background(.ultraThinMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                Spacer(minLength: 40)
-            } else {
-                Spacer(minLength: 40)
-                Text(message.text)
-                    .padding(12)
-                    .background(Color.accentColor.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            isAuthenticated
+                ? "目を閉じたSTLAアバター。管理者を確認しました。"
+                : "目を閉じて手を差し出しているSTLAアバター。声で管理者確認を行います。"
+        )
     }
 }
+
