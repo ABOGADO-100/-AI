@@ -279,6 +279,11 @@ private struct SettingsView: View {
                     }
                 }
             }
+            .onAppear {
+                if assistant.voiceManager.contextSettings.locationAwarenessEnabled {
+                    assistant.voiceManager.requestLocationPermissionIfNeeded()
+                }
+            }
             .navigationTitle("設定")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
