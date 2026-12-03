@@ -205,8 +205,12 @@ private struct SettingsView: View {
                 }
 
                 Section("記憶") {
-                    Text("保存された記憶: \(assistant.memoryStore.memories.count)件")
-                    Button("記憶をすべて削除", role: .destructive) {
+                    Text("保存された長期記憶: \(assistant.memoryStore.memories.count)件")
+                    Text("中期記憶: \(assistant.memoryStore.mediumTermMemories.count)件")
+                    Text("管理者認証中のみ、長期・中期記憶を会話コンテキストへ提供します。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button("長期記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
                     }
                 }
@@ -252,6 +256,32 @@ private struct AdministratorView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(authenticating)
                 } else {
+                    Button("声を登録") {
+                        Task {
+                            _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    if assistant.administratorAuthenticator.voiceIdentityManager.isEnrolled {
+                        Button("声で管理者確認") {
+                            Task {
+                                _ = await assistant.administratorAuthenticator.authenticateByVoice()
+                            }
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button("登録した声を削除", role: .destructive) {
+                            assistant.administratorAuthenticator.removeVoiceEnrollment()
+                        }
+                    }
+
+                    if let errorMessage = assistant.administratorAuthenticator.errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
                     Button("ロック") {
                         assistant.administratorAuthenticator.lock()
                     }
