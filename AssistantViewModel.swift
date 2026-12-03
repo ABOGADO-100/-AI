@@ -115,7 +115,10 @@ final class AssistantViewModel: ObservableObject {
                 prompt = contextSections.joined(separator: "\n\n") + "\n\n今回のユーザー入力:\n" + input
             }
 
-            let response = await engine.generateResponse(for: prompt)
+            let generatedResponse = await engine.generateResponse(for: prompt)
+            let response = isAdministrator
+                ? generatedResponse
+                : STLASecurityPolicy.redactThirdPartyResponse(generatedResponse)
             messages.append(AssistantMessage(role: .assistant, text: response))
 
             avatarState = .speaking
