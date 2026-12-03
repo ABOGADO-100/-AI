@@ -41,10 +41,10 @@ final class AssistantViewModel: ObservableObject {
             } else {
                 prompt = """
                 参考にできるユーザー記憶:
-                (memoryContext)
+                \(memoryContext)
 
                 今回のユーザー入力:
-                (input)
+                \(input)
                 """
             }
 
@@ -54,19 +54,30 @@ final class AssistantViewModel: ObservableObject {
             voiceManager.speak(response)
             isProcessing = false
 
-            // 明示的な記憶命令だけを保存する。会話を無断で永続保存しない。
             if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
                 let memory = input
-                    .replacingOccurrences(of: "覚えて", with: "")
                     .replacingOccurrences(of: "覚えといて", with: "")
+                    .replacingOccurrences(of: "覚えて", with: "")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !memory.isEmpty {
                     memoryStore.add(memory)
+                }
+            } else if input.hasPrefix("忘れて") {
+                let memory = input
+                    .replacingOccurrences(of: "忘れて", with: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if !memory.isEmpty {
+                    memoryStore.forget(memory)
                 }
             }
 
             avatarState = .idle
         }
+    }
+
+    func startSpeechInput() {
+        avatarState = .listening
+        speechInput.startListening()
     }
 
     func useSpeechTranscript() {
