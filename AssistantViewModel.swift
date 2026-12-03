@@ -65,6 +65,12 @@ final class AssistantViewModel: ObservableObject {
             isProcessing = true
             avatarState = .thinking
             pendingOnlineSearch = request
+
+            guard connectivityMonitor.status != .offline else {
+                failOnlineSearch(URLError(.notConnectedToInternet))
+                return
+            }
+
             Task {
                 do {
                     let results = try await onlineSearchProvider.search(query: request.query)
@@ -156,7 +162,7 @@ final class AssistantViewModel: ObservableObject {
         messages.append(
             AssistantMessage(
                 role: .system,
-                text: "翻訳できませんでした: (error.localizedDescription)"
+                text: "翻訳できませんでした: \(error.localizedDescription)"
             )
         )
         isProcessing = false
