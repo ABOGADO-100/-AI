@@ -91,12 +91,14 @@ final class AssistantViewModel: ObservableObject {
         avatarState = .thinking
 
         Task {
-            let memoryContext = memoryStore.context()
-            let mediumTermContext = memoryStore.mediumTermContext()
-            let humorContext = memoryStore.humorContext()
+            let isAdministrator = administratorAuthenticator.isAuthenticated
+            let memoryContext = isAdministrator ? memoryStore.context() : ""
+            let mediumTermContext = isAdministrator ? memoryStore.mediumTermContext() : ""
+            let humorContext = isAdministrator ? memoryStore.humorContext() : ""
+            let privacyInstructions = STLASecurityPolicy.privacyInstructions(isAdministrator: isAdministrator)
             let prompt: String
 
-            var contextSections: [String] = []
+            var contextSections: [String] = [privacyInstructions]
             if !memoryContext.isEmpty {
                 contextSections.append("長期記憶:\n\(memoryContext)")
             }
@@ -120,8 +122,11 @@ final class AssistantViewModel: ObservableObject {
             voiceManager.speak(response)
 
             isProcessing = false
-            storeMemoryIfRequested(input)
-            storeMediumTermConversation(input: input, response: response)
+            if isAdministrator {
+                storeMemoryIfRequested(input)
+                storeMediumTermConversation(input: input, response: response)
+                await judgeAndStoreLongTermMemory(input: input, response: response)
+            }
             avatarState = .idle
         }
     }
@@ -332,6 +337,39 @@ final class AssistantViewModel: ObservableObject {
         if !responseForMemory.isEmpty && responseForMemory.count <= 160 {
             memoryStore.addMediumTerm("STLA: \(responseForMemory)", kind: .humor)
         }
+    }
+
+    private func judgeAndStoreLongTermMemory(input: String, response: String) async {
+        let candidatePrompt = """
+        (STLASecurityPolicy.administratorMemoryBoundary)
+
+        あなたはSTLA自身です。今回の会話から、今後の長期的な相棒関係に本当に役立つ「1つまで」の記憶候補を自律的に選んでください。
+        条件:
+        - 将来の会話で役立つ安定した好み、習慣、長期的な目標、重要な会話上の設定だけを候補にする。
+        - 一時的な雑談、ニュース、天気、短期的な予定、単なる質問は保存しない。
+        - パスワード、APIキー、認証コード、秘密鍵、金融情報、連絡先などの秘密・高リスク情報は絶対に候補にしない。
+        - 候補が不要なら NONE と返す。
+        - 保存する場合は「MEMORY: 」で始め、その後に将来役立つ短い日本語だけを書く。
+        - 理由や分析は書かない。
+
+        ユーザー:
+        (input)
+
+        STLA:
+        (response)
+        """
+
+        let decision = await engine.generateResponse(for: candidatePrompt)
+        let normalized = decision.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard normalized.hasPrefix("MEMORY:") else { return }
+
+        let memory = normalized
+            .replacingOccurrences(of: "MEMORY:", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !memory.isEmpty else { return }
+        memoryStore.addAIJudgedMemory(memory)
     }
 
     private func storeMemoryIfRequested(_ input: String) {
