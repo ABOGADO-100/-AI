@@ -4,6 +4,7 @@ import BackgroundTasks
 @MainActor
 final class SocialFeedMonitor: ObservableObject {
     static let backgroundTaskIdentifier = "com.stla.ai.social-feed-refresh"
+    static let shared = SocialFeedMonitor()
 
     @Published private(set) var isMonitoring = false
     @Published private(set) var lastUpdatedAt: Date?
@@ -14,7 +15,7 @@ final class SocialFeedMonitor: ObservableObject {
     private var timer: Timer?
     private var isFetching = false
 
-    init(
+    private init(
         searchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider(),
         store: SocialTrendStore = SocialTrendStore()
     ) {
@@ -23,12 +24,32 @@ final class SocialFeedMonitor: ObservableObject {
         self.latestItems = store.load()
     }
 
+    static func registerBackgroundTask() {
+        BGTaskScheduler.shared.register(
+            forTaskWithIdentifier: backgroundTaskIdentifier,
+            using: nil
+        ) { task in
+            guard let refreshTask = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+
+            Task { @MainActor in
+                await shared.handleBackgroundRefresh(refreshTask)
+            }
+        }
+    }
+
     func start() {
         guard !isMonitoring else { return }
+
         isMonitoring = true
         scheduleBackgroundRefresh()
         startForegroundPolling()
-        Task { await refreshIfNeeded(force: true) }
+
+        Task { @MainActor in
+            await refreshIfNeeded(force: true)
+        }
     }
 
     func stop() {
@@ -46,31 +67,23 @@ final class SocialFeedMonitor: ObservableObject {
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
-            // iOS decides whether and when a background refresh runs.
+            // iOS controls the actual launch time and may defer the request.
         }
     }
 
-    func handleBackgroundRefresh(_ task: BGAppRefreshTask) {
+    private func handleBackgroundRefresh(_ task: BGAppRefreshTask) async {
         scheduleBackgroundRefresh()
 
         task.expirationHandler = { [weak self] in
             self?.isFetching = false
         }
 
-        Task { @MainActor [weak self] in
-            guard let self else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-
-            await self.refreshIfNeeded(force: true)
-            task.setTaskCompleted(success: true)
-        }
+        await refreshIfNeeded(force: true)
+        task.setTaskCompleted(success: true)
     }
 
     func refreshIfNeeded(force: Bool = false) async {
         guard !isFetching else { return }
-        guard ConnectivityMonitor().status != .offline else { return }
 
         if !force,
            let lastUpdatedAt,
@@ -97,12 +110,12 @@ final class SocialFeedMonitor: ObservableObject {
                 collected.append(contentsOf: results.prefix(3))
             }
 
-            let deduplicated = deduplicate(collected).prefix(15)
-            latestItems = Array(deduplicated)
+            let deduplicated = deduplicate(collected)
+            latestItems = Array(deduplicated.prefix(15))
             lastUpdatedAt = .now
             store.save(latestItems)
         } catch {
-            // Background collection is best-effort; keep the last known snapshot.
+            // Keep the last successful snapshot when a refresh fails.
         }
     }
 
@@ -110,6 +123,7 @@ final class SocialFeedMonitor: ObservableObject {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             guard let self else { return }
+
             Task { @MainActor in
                 await self.refreshIfNeeded()
             }
@@ -118,9 +132,14 @@ final class SocialFeedMonitor: ObservableObject {
 
     private func deduplicate(_ items: [OnlineSearchResult]) -> [OnlineSearchResult] {
         var seen = Set<String>()
+
         return items.filter { item in
             let key = item.url?.absoluteString ?? "(item.title)|(item.snippet)"
-            guard !seen.contains(key) else { return false }
+
+            guard !seen.contains(key) else {
+                return false
+            }
+
             seen.insert(key)
             return true
         }
@@ -135,11 +154,14 @@ struct SocialTrendStore {
             for: .applicationSupportDirectory,
             in: .userDomainMask
         )[0]
+
         let directory = base.appendingPathComponent("STLA", isDirectory: true)
+
         try? FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true
         )
+
         fileURL = directory.appendingPathComponent("social-trends.json")
     }
 
@@ -148,11 +170,15 @@ struct SocialTrendStore {
               let values = try? JSONDecoder().decode([OnlineSearchResult].self, from: data) else {
             return []
         }
+
         return values
     }
 
     func save(_ values: [OnlineSearchResult]) {
-        guard let data = try? JSONEncoder().encode(values) else { return }
+        guard let data = try? JSONEncoder().encode(values) else {
+            return
+        }
+
         try? data.write(to: fileURL, options: .atomic)
     }
 }
