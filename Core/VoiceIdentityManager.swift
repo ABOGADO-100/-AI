@@ -300,16 +300,27 @@ final class VoiceIdentityManager: ObservableObject {
             kSecAttrAccount as String: knownPeopleKeychainAccount
         ]
 
-        SecItemDelete(query as CFDictionary)
-        guard !profiles.isEmpty else { return }
+        guard !profiles.isEmpty else {
+            let deleteStatus = SecItemDelete(query as CFDictionary)
+            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+                throw VoiceIdentityError.keychainFailed
+            }
+            return
+        }
 
         let data = try JSONEncoder().encode(profiles)
-        var saveQuery = query
-        saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        saveQuery[kSecValueData as String] = data
+        let attributes: [String: Any] = [kSecValueData as String: data]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
 
-        let status = SecItemAdd(saveQuery as CFDictionary, nil)
-        guard status == errSecSuccess else {
+        if updateStatus == errSecItemNotFound {
+            var saveQuery = query
+            saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            saveQuery[kSecValueData as String] = data
+            let addStatus = SecItemAdd(saveQuery as CFDictionary, nil)
+            guard addStatus == errSecSuccess else {
+                throw VoiceIdentityError.keychainFailed
+            }
+        } else if updateStatus != errSecSuccess {
             throw VoiceIdentityError.keychainFailed
         }
     }
