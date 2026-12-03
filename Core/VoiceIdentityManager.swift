@@ -33,7 +33,10 @@ final class VoiceIdentityManager: ObservableObject {
 
     private let keychainService = "com.stla.ai.voice-identity"
     private let keychainAccount = "administrator-voice-profile"
-    private let captureDuration: TimeInterval = 2.0
+
+    // A longer sample gives the profile more information about speaking style,
+    // pitch movement, energy, and intonation than a single short snapshot.
+    private let captureDuration: TimeInterval = 3.0
 
     init() {
         isEnrolled = loadProfile() != nil
@@ -41,6 +44,9 @@ final class VoiceIdentityManager: ObservableObject {
 
     func enroll() async throws {
         let profile = try await captureVoiceProfile()
+        guard !profile.isEmpty else {
+            throw VoiceIdentityError.recordingFailed
+        }
         try saveProfile(profile)
         isEnrolled = true
     }
@@ -56,8 +62,8 @@ final class VoiceIdentityManager: ObservableObject {
         let current = try await captureVoiceProfile()
         let similarity = cosineSimilarity(stored, current)
 
-        // This is intentionally conservative. Voice identity is an additional
-        // signal and is paired with device authentication by AdministratorAuthenticator.
+        // Voice is the administrator identity signal in this phase.
+        // The profile is intentionally local and raw voice is never persisted.
         guard similarity >= 0.88 else {
             throw VoiceIdentityError.voiceMismatch
         }
@@ -109,7 +115,17 @@ final class VoiceIdentityManager: ObservableObject {
             throw VoiceIdentityError.recordingFailed
         }
 
-        try await Task.sleep(nanoseconds: UInt64(captureDuration * 1_000_000_000))
+        do {
+            try await Task.sleep(
+                nanoseconds: UInt64(captureDuration * 1_000_000_000)
+            )
+        } catch {
+            engine.stop()
+            input.removeTap(onBus: 0)
+            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            throw VoiceIdentityError.recordingFailed
+        }
+
         engine.stop()
         input.removeTap(onBus: 0)
         try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
@@ -128,7 +144,7 @@ final class VoiceIdentityManager: ObservableObject {
     private func makeFeatureVector(from samples: [Float], sampleRate: Double) -> [Float] {
         let frameSize = 2048
         let hop = 1024
-        var vector: [Float] = []
+        var frameFeatures: [[Float]] = []
         var index = 0
 
         while index + frameSize <= samples.count {
@@ -146,35 +162,50 @@ final class VoiceIdentityManager: ObservableObject {
 
             let centroid = spectralCentroid(frame: frame, sampleRate: sampleRate)
             let rolloff = spectralRolloff(frame: frame, sampleRate: sampleRate)
+            let pitch = estimatedPitch(frame: frame, sampleRate: sampleRate)
 
-            vector.append(rms)
-            vector.append(zcr)
-            vector.append(centroid / Float(sampleRate))
-            vector.append(rolloff / Float(sampleRate))
+            // Per-frame values retain information about intonation and
+            // speaking dynamics instead of only storing one global average.
+            frameFeatures.append([
+                rms,
+                zcr,
+                centroid / Float(sampleRate),
+                rolloff / Float(sampleRate),
+                pitch / Float(sampleRate)
+            ])
 
             index += hop
         }
 
-        guard !vector.isEmpty else { return [] }
+        guard !frameFeatures.isEmpty else { return [] }
 
-        // Aggregate frame features into a stable signature.
-        let width = 4
-        var aggregated = Array(repeating: Float(0), count: width)
-        var count: Float = 0
+        let width = frameFeatures[0].count
+        var means = Array(repeating: Float(0), count: width)
+        var deviations = Array(repeating: Float(0), count: width)
 
-        for start in stride(from: 0, to: vector.count, by: width) {
-            guard start + width <= vector.count else { break }
+        for frame in frameFeatures {
             for i in 0..<width {
-                aggregated[i] += vector[start + i]
+                means[i] += frame[i]
             }
-            count += 1
         }
 
-        guard count > 0 else { return [] }
-        aggregated = aggregated.map { $0 / count }
+        let count = Float(frameFeatures.count)
+        means = means.map { $0 / count }
 
-        let norm = sqrt(aggregated.reduce(0) { $0 + $1 * $1 })
-        return norm > 0 ? aggregated.map { $0 / norm } : aggregated
+        for frame in frameFeatures {
+            for i in 0..<width {
+                let delta = frame[i] - means[i]
+                deviations[i] += delta * delta
+            }
+        }
+
+        deviations = deviations.map { sqrt($0 / count) }
+
+        // Mean + variation captures both voice timbre and speaking style,
+        // including pitch/intonation movement and energy variation.
+        let combined = means + deviations
+        let norm = sqrt(combined.reduce(0) { $0 + $1 * $1 })
+        return norm > 0 ? combined.map { $0 / norm } : combined
     }
 
     private func spectralCentroid(frame: [Float], sampleRate: Double) -> Float {
@@ -217,6 +248,44 @@ final class VoiceIdentityManager: ObservableObject {
         }
 
         return 0
+    }
+
+    private func estimatedPitch(frame: [Float], sampleRate: Double) -> Float {
+        let minFrequency = 80.0
+        let maxFrequency = 400.0
+        let minLag = max(1, Int(sampleRate / maxFrequency))
+        let maxLag = min(frame.count - 2, Int(sampleRate / minFrequency))
+
+        guard minLag < maxLag else { return 0 }
+
+        var bestLag = 0
+        var bestCorrelation: Float = 0
+
+        for lag in minLag...maxLag {
+            var numerator: Float = 0
+            var leftEnergy: Float = 0
+            var rightEnergy: Float = 0
+
+            for i in 0..<(frame.count - lag) {
+                let left = frame[i]
+                let right = frame[i + lag]
+                numerator += left * right
+                leftEnergy += left * left
+                rightEnergy += right * right
+            }
+
+            let denominator = sqrt(leftEnergy * rightEnergy)
+            guard denominator > 0 else { continue }
+
+            let correlation = numerator / denominator
+            if correlation > bestCorrelation {
+                bestCorrelation = correlation
+                bestLag = lag
+            }
+        }
+
+        guard bestLag > 0, bestCorrelation >= 0.35 else { return 0 }
+        return Float(sampleRate / Double(bestLag))
     }
 
     private func cosineSimilarity(_ lhs: [Float], _ rhs: [Float]) -> Float {
