@@ -10,6 +10,14 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 AvatarView(state: assistant.avatarState)
 
+                HStack(spacing: 6) {
+                    Image(systemName: assistant.connectivityMonitor.status.systemImage)
+                    Text("\(assistant.networkStatusText) / \(assistant.assistantMode.displayName)")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 4)
+
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(assistant.messages) { message in
@@ -36,10 +44,12 @@ struct ContentView: View {
                         if assistant.speechInput.isListening {
                             assistant.useSpeechTranscript()
                         } else {
-                            assistant.speechInput.startListening()
+                            assistant.startSpeechInput()
                         }
                     } label: {
-                        Image(systemName: assistant.speechInput.isListening ? "stop.circle.fill" : "mic.circle.fill")
+                        Image(systemName: assistant.speechInput.isListening
+                              ? "stop.circle.fill"
+                              : "mic.circle.fill")
                             .font(.system(size: 30))
                     }
 
@@ -53,7 +63,10 @@ struct ContentView: View {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 30))
                     }
-                    .disabled(assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || assistant.isProcessing)
+                    .disabled(
+                        assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || assistant.isProcessing
+                    )
                 }
                 .padding()
 
@@ -107,7 +120,11 @@ private struct AvatarView: View {
 
                 Image(systemName: iconName)
                     .font(.system(size: 38))
-                    .symbolEffect(.pulse, options: .repeating, isActive: state == .thinking || state == .speaking)
+                    .symbolEffect(
+                        .pulse,
+                        options: .repeating,
+                        isActive: state == .thinking || state == .speaking
+                    )
             }
 
             Text(stateText)
@@ -165,6 +182,16 @@ private struct SettingsView: View {
                     }
                 }
 
+                Section("接続") {
+                    Label(
+                        "\(assistant.networkStatusText)",
+                        systemImage: assistant.connectivityMonitor.status.systemImage
+                    )
+                    Text("基本会話はローカル優先で動作します。オンライン機能は接続時だけ利用する設計です。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("記憶") {
                     Text("保存された記憶: \(assistant.memoryStore.memories.count)件")
                     Button("記憶をすべて削除", role: .destructive) {
@@ -217,6 +244,13 @@ private struct AdministratorView: View {
                         assistant.administratorAuthenticator.lock()
                     }
                     .buttonStyle(.bordered)
+
+                    Button("管理者操作テスト") {
+                        Task {
+                            await assistant.execute(ProtectedExampleAction())
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
 
                 Spacer()
@@ -244,6 +278,14 @@ private struct MessageBubble: View {
                     .padding(12)
                     .background(.thinMaterial)
                     .clipShape(RoundedRectangle(cornerRadius: 16))
+                Spacer(minLength: 40)
+            } else if message.role == .system {
+                Text(message.text)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 Spacer(minLength: 40)
             } else {
                 Spacer(minLength: 40)
