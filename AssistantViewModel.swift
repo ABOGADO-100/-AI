@@ -17,12 +17,12 @@ final class AssistantViewModel: ObservableObject {
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
     let administratorAuthenticator = AdministratorAuthenticator()
-    let connectivityMonitor = ConnectivityMonitor()
+    let connectivityMonitor = ConnectivityMonitor()\n    let actionRegistry = STLAActionRegistry()
 
     private let engine: LocalAIEngine
 
     init(engine: LocalAIEngine? = nil) {
-        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
+        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()\n        actionRegistry.register(OpenSettingsAction())\n        actionRegistry.register(ProtectedExampleAction())
     }
 
     var assistantMode: AssistantMode {
@@ -94,7 +94,10 @@ final class AssistantViewModel: ObservableObject {
         )
 
         do {
-            let result = try await action.execute(context: context)
+            let result = try await actionRegistry.execute(
+                identifier: action.identifier,
+                context: context
+            )
             messages.append(AssistantMessage(role: .system, text: result))
         } catch {
             messages.append(
