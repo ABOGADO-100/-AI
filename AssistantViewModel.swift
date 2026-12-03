@@ -6,7 +6,7 @@ final class AssistantViewModel: ObservableObject {
     @Published var messages: [AssistantMessage] = [
         AssistantMessage(
             role: .assistant,
-            text: "起動しました。STLAです。記憶機能も搭載しました。忘れたいことはちゃんと忘れます。"
+            text: "起動しました。STLAです。ローカル優先モードで待機中です。"
         )
     ]
     @Published var inputText = ""
@@ -17,11 +17,25 @@ final class AssistantViewModel: ObservableObject {
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
     let administratorAuthenticator = AdministratorAuthenticator()
+    let connectivityMonitor = ConnectivityMonitor()
 
     private let engine: LocalAIEngine
 
     init(engine: LocalAIEngine? = nil) {
         self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
+    }
+
+    var assistantMode: AssistantMode {
+        switch connectivityMonitor.status {
+        case .offline:
+            return .local
+        case .online, .constrained:
+            return .localWithOnlineFallback
+        }
+    }
+
+    var networkStatusText: String {
+        connectivityMonitor.status.displayName
     }
 
     func send() {
@@ -41,10 +55,10 @@ final class AssistantViewModel: ObservableObject {
             } else {
                 prompt = """
                 参考にできるユーザー記憶:
-                \(memoryContext)
+                (memoryContext)
 
                 今回のユーザー入力:
-                \(input)
+                (input)
                 """
             }
 
@@ -54,23 +68,7 @@ final class AssistantViewModel: ObservableObject {
             voiceManager.speak(response)
             isProcessing = false
 
-            if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
-                let memory = input
-                    .replacingOccurrences(of: "覚えといて", with: "")
-                    .replacingOccurrences(of: "覚えて", with: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !memory.isEmpty {
-                    memoryStore.add(memory)
-                }
-            } else if input.hasPrefix("忘れて") {
-                let memory = input
-                    .replacingOccurrences(of: "忘れて", with: "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !memory.isEmpty {
-                    memoryStore.forget(memory)
-                }
-            }
-
+            storeMemoryIfRequested(input)
             avatarState = .idle
         }
     }
@@ -88,5 +86,44 @@ final class AssistantViewModel: ObservableObject {
         speechInput.stopListening()
         avatarState = .idle
         send()
+    }
+
+    func execute(_ action: any STLAAction) async {
+        let context = STLAActionContext(
+            isAdministratorAuthenticated: administratorAuthenticator.isAuthenticated
+        )
+
+        do {
+            let result = try await action.execute(context: context)
+            messages.append(AssistantMessage(role: .system, text: result))
+        } catch {
+            messages.append(
+                AssistantMessage(
+                    role: .system,
+                    text: error.localizedDescription
+                )
+            )
+        }
+    }
+
+    private func storeMemoryIfRequested(_ input: String) {
+        if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
+            let memory = input
+                .replacingOccurrences(of: "覚えといて", with: "")
+                .replacingOccurrences(of: "覚えて", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if !memory.isEmpty {
+                memoryStore.add(memory)
+            }
+        } else if input.hasPrefix("忘れて") {
+            let memory = input
+                .replacingOccurrences(of: "忘れて", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if !memory.isEmpty {
+                memoryStore.forget(memory)
+            }
+        }
     }
 }
