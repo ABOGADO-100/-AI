@@ -18,8 +18,6 @@
     <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>STLAが音声会話と管理者の声の確認を行うためにマイクを使用します。</string>
-    <key>NSFaceIDUsageDescription</key>
-    <string>STLAが管理者機能へのアクセスを確認するためにFace IDを使用します。</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>STLAが話した内容を文字に変換するために音声認識を使用します。</string>
     <key>UILaunchScreen</key>
