@@ -34,7 +34,7 @@ struct ContentView: View {
                         if assistant.isProcessing {
                             HStack {
                                 ProgressView()
-                                Text("STLAが考え中…")
+                                Text("ストラが考え中…")
                                     .foregroundStyle(.secondary)
                                 Spacer()
                             }
@@ -60,7 +60,7 @@ struct ContentView: View {
                             .font(.system(size: 30))
                     }
 
-                    TextField("STLAに話しかける", text: $assistant.inputText, axis: .vertical)
+                    TextField("ストラに話しかける", text: $assistant.inputText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
 
@@ -84,7 +84,7 @@ struct ContentView: View {
                         .padding(.bottom, 8)
                 }
             }
-            .navigationTitle("STLA")
+            .navigationTitle("ストラ")
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
