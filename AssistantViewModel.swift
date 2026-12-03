@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Translation
 
 @MainActor
 final class AssistantViewModel: ObservableObject {
@@ -12,6 +13,7 @@ final class AssistantViewModel: ObservableObject {
     @Published var inputText = ""
     @Published var isProcessing = false
     @Published private(set) var avatarState: AvatarState = .idle
+    @Published private(set) var pendingConversationTranslation: ConversationTranslationRequest?
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -48,6 +50,14 @@ final class AssistantViewModel: ObservableObject {
 
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
+
+        if let request = makeConversationTranslationRequest(from: input) {
+            isProcessing = true
+            avatarState = .thinking
+            pendingConversationTranslation = request
+            return
+        }
+
         isProcessing = true
         avatarState = .thinking
 
@@ -77,6 +87,36 @@ final class AssistantViewModel: ObservableObject {
             storeMemoryIfRequested(input)
             avatarState = .idle
         }
+    }
+
+    func completeConversationTranslation(_ translatedText: String) {
+        guard pendingConversationTranslation != nil else { return }
+
+        pendingConversationTranslation = nil
+        messages.append(
+            AssistantMessage(
+                role: .assistant,
+                text: translatedText
+            )
+        )
+        avatarState = .speaking
+        voiceManager.speak(translatedText)
+        isProcessing = false
+        avatarState = .idle
+    }
+
+    func failConversationTranslation(_ error: Error) {
+        guard pendingConversationTranslation != nil else { return }
+
+        pendingConversationTranslation = nil
+        messages.append(
+            AssistantMessage(
+                role: .system,
+                text: "翻訳できませんでした: (error.localizedDescription)"
+            )
+        )
+        isProcessing = false
+        avatarState = .idle
     }
 
     func startSpeechInput() {
@@ -123,6 +163,47 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
+    private func makeConversationTranslationRequest(
+        from input: String
+    ) -> ConversationTranslationRequest? {
+        let patterns: [(String, TranslationLanguage)] = [
+            ("英語にして:", .english),
+            ("英語に翻訳して:", .english),
+            ("英語に訳して:", .english),
+            ("日本語にして:", .japanese),
+            ("日本語に翻訳して:", .japanese),
+            ("日本語に訳して:", .japanese),
+            ("中国語にして:", .chineseSimplified),
+            ("中国語に翻訳して:", .chineseSimplified),
+            ("韓国語にして:", .korean),
+            ("韓国語に翻訳して:", .korean),
+            ("スペイン語にして:", .spanish),
+            ("フランス語にして:", .french),
+            ("ドイツ語にして:", .german),
+            ("イタリア語にして:", .italian),
+            ("ポルトガル語にして:", .portuguese),
+            ("ロシア語にして:", .russian),
+            ("アラビア語にして:", .arabic),
+            ("タイ語にして:", .thai),
+            ("ベトナム語にして:", .vietnamese),
+            ("インドネシア語にして:", .indonesian)
+        ]
+
+        for (prefix, targetLanguage) in patterns where input.hasPrefix(prefix) {
+            let sourceText = String(input.dropFirst(prefix.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            guard !sourceText.isEmpty else { return nil }
+
+            return ConversationTranslationRequest(
+                sourceText: sourceText,
+                targetLanguage: targetLanguage
+            )
+        }
+
+        return nil
+    }
+
     private func storeMemoryIfRequested(_ input: String) {
         if input.hasPrefix("覚えて") || input.hasPrefix("覚えといて") {
             let memory = input
@@ -143,4 +224,11 @@ final class AssistantViewModel: ObservableObject {
             }
         }
     }
+}
+
+
+struct ConversationTranslationRequest: Identifiable {
+    let id = UUID()
+    let sourceText: String
+    let targetLanguage: TranslationLanguage
 }
