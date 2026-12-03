@@ -8,7 +8,7 @@ final class AssistantViewModel: ObservableObject {
     @Published var messages: [AssistantMessage] = [
         AssistantMessage(
             role: .assistant,
-            text: "起動しました。STLAです。ローカル優先モードで待機中です。"
+            text: "起動しました。ストラです。ローカル優先モードで待機中です。"
         )
     ]
     @Published var inputText = ""
