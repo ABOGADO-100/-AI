@@ -24,7 +24,7 @@ enum STLASecurityPolicy {
         }
 
         // Avoid turning obvious contact/credential strings into permanent memory.
-        let emailPattern = #"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"#
+        let emailPattern = #"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"#
         if normalized.range(of: emailPattern, options: [.regularExpression, .caseInsensitive]) != nil {
             return false
         }
