@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Translation
+import UIKit
 
 @MainActor
 final class AssistantViewModel: ObservableObject {
@@ -53,6 +54,10 @@ final class AssistantViewModel: ObservableObject {
 
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
+
+        if handleSocialMediaCommand(input) {
+            return
+        }
 
         if let request = makeConversationTranslationRequest(from: input) {
             isProcessing = true
@@ -216,6 +221,24 @@ final class AssistantViewModel: ObservableObject {
     private func makeOnlineSearchRequest(
         from input: String
     ) -> OnlineSearchRequest? {
+        let socialPrefixes: [(String, SocialPlatform)] = [
+            ("TikTokで検索して:", .tiktok),
+            ("TikTokで検索して：", .tiktok),
+            ("TikTokで調べて:", .tiktok),
+            ("TikTokで調べて：", .tiktok),
+            ("Instagramで検索して:", .instagram),
+            ("Instagramで検索して：", .instagram),
+            ("Instagramで調べて:", .instagram),
+            ("Instagramで調べて：", .instagram)
+        ]
+
+        for (prefix, platform) in socialPrefixes where input.hasPrefix(prefix) {
+            let query = String(input.dropFirst(prefix.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !query.isEmpty else { return nil }
+            return OnlineSearchRequest(query: platform.searchQuery(for: query))
+        }
+
         let prefixes = [
             "検索して:",
             "検索して：",
