@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 struct OnlineSearchResult: Identifiable, Codable {
     let id: String
@@ -84,7 +85,7 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
             func asResult(index: Int) -> OnlineSearchResult? {
                 if let text = Text, !text.isEmpty {
                     return OnlineSearchResult(
-                        id: "topic-\(index)-\(text.hashValue)",
+                        id: "topic-(index)-(text.hashValue)",
                         title: text.split(separator: " - ", maxSplits: 1).first.map(String.init) ?? text,
                         snippet: text,
                         url: FirstURL.flatMap(URL.init(string:))
@@ -101,17 +102,59 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
     }
 }
 
+enum SocialPlatform: String, CaseIterable {
+    case instagram
+    case tiktok
+
+    var displayName: String {
+        switch self {
+        case .instagram: return "Instagram"
+        case .tiktok: return "TikTok"
+        }
+    }
+
+    var webURL: URL {
+        switch self {
+        case .instagram:
+            return URL(string: "https://www.instagram.com/")!
+        case .tiktok:
+            return URL(string: "https://www.tiktok.com/")!
+        }
+    }
+
+    func searchQuery(for query: String) -> String {
+        switch self {
+        case .instagram:
+            return "site:instagram.com (query)"
+        case .tiktok:
+            return "site:tiktok.com (query)"
+        }
+    }
+}
+
+enum SocialMediaAccess {
+    static func open(_ platform: SocialPlatform) -> Bool {
+        UIApplication.shared.open(platform.webURL)
+    }
+}
+
 enum OnlineSearchFormatter {
     static func format(query: String, results: [OnlineSearchResult]) -> String {
         guard !results.isEmpty else {
-            return "「\(query)」について、検索結果を取得できませんでした。別の言い方でもう一度試してみてください。"
+            return "「(query)」について、検索結果を取得できませんでした。別の言い方でもう一度試してみてください。"
         }
 
         let body = results.enumerated().map { index, result in
             let urlText = result.url?.absoluteString ?? ""
-            return "\(index + 1). \(result.title)\n\(result.snippet)\(urlText.isEmpty ? "" : "\n\(urlText)")"
-        }.joined(separator: "\n\n")
+            return "(index + 1). (result.title)
+(result.snippet)(urlText.isEmpty ? "" : "
+(urlText)")"
+        }.joined(separator: "
 
-        return "「\(query)」の検索結果です。\n\n\(body)"
+")
+
+        return "「(query)」の検索結果です。
+
+(body)"
     }
 }
