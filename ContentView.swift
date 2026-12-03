@@ -2,10 +2,14 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantViewModel
+    @State private var showingSettings = false
+    @State private var showingAdmin = false
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                AvatarView(state: assistant.avatarState)
+
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(assistant.messages) { message in
@@ -62,13 +66,169 @@ struct ContentView: View {
             }
             .navigationTitle("STLA")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Toggle("音声", isOn: $assistant.voiceManager.isVoiceEnabled)
-                        .labelsHidden()
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showingSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                    }
+
+                    Button {
+                        showingAdmin = true
+                    } label: {
+                        Image(systemName: assistant.administratorAuthenticator.isAuthenticated
+                              ? "person.badge.key.fill"
+                              : "person.badge.key")
+                    }
                 }
+            }
+            .sheet(isPresented: $showingSettings) {
+                SettingsView()
+            }
+            .sheet(isPresented: $showingAdmin) {
+                AdministratorView()
             }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
+            }
+        }
+    }
+}
+
+private struct AvatarView: View {
+    let state: AvatarState
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ZStack {
+                Circle()
+                    .fill(.thinMaterial)
+                    .frame(width: 86, height: 86)
+
+                Image(systemName: iconName)
+                    .font(.system(size: 38))
+                    .symbolEffect(.pulse, options: .repeating, isActive: state == .thinking || state == .speaking)
+            }
+
+            Text(stateText)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 12)
+    }
+
+    private var iconName: String {
+        switch state {
+        case .idle: return "sparkles"
+        case .listening: return "waveform"
+        case .thinking: return "brain.head.profile"
+        case .speaking: return "bubble.left.and.bubble.right.fill"
+        }
+    }
+
+    private var stateText: String {
+        switch state {
+        case .idle: return "待機中"
+        case .listening: return "聞いています"
+        case .thinking: return "考えています"
+        case .speaking: return "話しています"
+        }
+    }
+}
+
+private struct SettingsView: View {
+    @Environment(.dismiss) private var dismiss
+    @EnvironmentObject private var assistant: AssistantViewModel
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("音声") {
+                    Toggle(
+                        "音声出力",
+                        isOn: Binding(
+                            get: { assistant.voiceManager.isVoiceEnabled },
+                            set: { assistant.voiceManager.setVoiceEnabled($0) }
+                        )
+                    )
+
+                    Picker(
+                        "声",
+                        selection: Binding(
+                            get: { assistant.voiceManager.selectedGender },
+                            set: { assistant.voiceManager.setGender($0) }
+                        )
+                    ) {
+                        ForEach(VoiceGender.allCases) { gender in
+                            Text(gender.displayName).tag(gender)
+                        }
+                    }
+                }
+
+                Section("記憶") {
+                    Text("保存された記憶: \(assistant.memoryStore.memories.count)件")
+                    Button("記憶をすべて削除", role: .destructive) {
+                        assistant.memoryStore.clear()
+                    }
+                }
+            }
+            .navigationTitle("設定")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完了") {
+                        dismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct AdministratorView: View {
+    @Environment(.dismiss) private var dismiss
+    @EnvironmentObject private var assistant: AssistantViewModel
+    @State private var authenticating = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 20) {
+                Image(systemName: assistant.administratorAuthenticator.isAuthenticated
+                      ? "checkmark.shield.fill"
+                      : "lock.shield")
+                    .font(.system(size: 56))
+
+                Text(assistant.administratorAuthenticator.isAuthenticated
+                     ? "管理者として認証済み"
+                     : "管理者認証が必要です")
+                    .font(.headline)
+
+                if !assistant.administratorAuthenticator.isAuthenticated {
+                    Button(authenticating ? "認証中…" : "Face ID / 端末認証") {
+                        authenticating = true
+                        Task {
+                            _ = await assistant.administratorAuthenticator.authenticate()
+                            authenticating = false
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(authenticating)
+                } else {
+                    Button("ロック") {
+                        assistant.administratorAuthenticator.lock()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("管理者")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完了") {
+                        dismiss()
+                    }
+                }
             }
         }
     }
