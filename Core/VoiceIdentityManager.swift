@@ -15,9 +15,9 @@ final class VoiceIdentityManager: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .microphoneUnavailable:
-                return "マイクを利用できません。"
+                return "マイクを利用できません。iPhoneの設定でSTLAのマイク許可を確認してください。"
             case .recordingFailed:
-                return "声の特徴を取得できませんでした。"
+                return "声の特徴を取得できませんでした。静かな場所でもう一度試してください。"
             case .profileNotEnrolled:
                 return "管理者の声がまだ登録されていません。"
             case .keychainFailed:
@@ -28,14 +28,24 @@ final class VoiceIdentityManager: ObservableObject {
         }
     }
 
+    struct EnrollmentPrompt: Identifiable {
+        let id: Int
+        let text: String
+    }
+
     @Published private(set) var isEnrolled = false
     @Published private(set) var isVerifying = false
+    @Published private(set) var isEnrolling = false
+    @Published private(set) var enrollmentStep = 0
+
+    let enrollmentPrompts: [EnrollmentPrompt] = [
+        EnrollmentPrompt(id: 1, text: "こんにちは、STLA。"),
+        EnrollmentPrompt(id: 2, text: "今日もよろしくお願いします。"),
+        EnrollmentPrompt(id: 3, text: "僕の声を覚えてください。")
+    ]
 
     private let keychainService = "com.stla.ai.voice-identity"
     private let keychainAccount = "administrator-voice-profile"
-
-    // A longer sample gives the profile more information about speaking style,
-    // pitch movement, energy, and intonation than a single short snapshot.
     private let captureDuration: TimeInterval = 3.0
 
     init() {
@@ -43,11 +53,38 @@ final class VoiceIdentityManager: ObservableObject {
     }
 
     func enroll() async throws {
-        let profile = try await captureVoiceProfile()
-        guard !profile.isEmpty else {
+        guard !isEnrolled else { return }
+
+        try await requestMicrophonePermissionIfNeeded()
+
+        isEnrolling = true
+        enrollmentStep = 0
+        defer {
+            isEnrolling = false
+            enrollmentStep = 0
+        }
+
+        var profiles: [[Float]] = []
+        profiles.reserveCapacity(enrollmentPrompts.count)
+
+        for prompt in enrollmentPrompts {
+            enrollmentStep = prompt.id
+            // Give the user a short moment to read the prompt before recording.
+            try await Task.sleep(nanoseconds: 700_000_000)
+            let profile = try await captureVoiceProfile()
+            guard !profile.isEmpty else {
+                throw VoiceIdentityError.recordingFailed
+            }
+            profiles.append(profile)
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+
+        let combined = averageProfiles(profiles)
+        guard !combined.isEmpty else {
             throw VoiceIdentityError.recordingFailed
         }
-        try saveProfile(profile)
+
+        try saveProfile(combined)
         isEnrolled = true
     }
 
@@ -56,14 +93,14 @@ final class VoiceIdentityManager: ObservableObject {
             throw VoiceIdentityError.profileNotEnrolled
         }
 
+        try await requestMicrophonePermissionIfNeeded()
+
         isVerifying = true
         defer { isVerifying = false }
 
         let current = try await captureVoiceProfile()
         let similarity = cosineSimilarity(stored, current)
 
-        // Voice is the administrator identity signal in this phase.
-        // The profile is intentionally local and raw voice is never persisted.
         guard similarity >= 0.88 else {
             throw VoiceIdentityError.voiceMismatch
         }
@@ -81,11 +118,27 @@ final class VoiceIdentityManager: ObservableObject {
         isEnrolled = false
     }
 
-    private func captureVoiceProfile() async throws -> [Float] {
-        guard AVAudioSession.sharedInstance().recordPermission == .granted else {
+    private func requestMicrophonePermissionIfNeeded() async throws {
+        let permission = AVAudioSession.sharedInstance().recordPermission
+        if permission == .granted {
+            return
+        }
+        if permission == .denied {
             throw VoiceIdentityError.microphoneUnavailable
         }
 
+        let granted = await withCheckedContinuation { continuation in
+            AVAudioSession.sharedInstance().requestRecordPermission { allowed in
+                continuation.resume(returning: allowed)
+            }
+        }
+
+        guard granted else {
+            throw VoiceIdentityError.microphoneUnavailable
+        }
+    }
+
+    private func captureVoiceProfile() async throws -> [Float] {
         let audioSession = AVAudioSession.sharedInstance()
         try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
@@ -116,9 +169,7 @@ final class VoiceIdentityManager: ObservableObject {
         }
 
         do {
-            try await Task.sleep(
-                nanoseconds: UInt64(captureDuration * 1_000_000_000)
-            )
+            try await Task.sleep(nanoseconds: UInt64(captureDuration * 1_000_000_000))
         } catch {
             engine.stop()
             input.removeTap(onBus: 0)
@@ -139,6 +190,20 @@ final class VoiceIdentityManager: ObservableObject {
         }
 
         return makeFeatureVector(from: captured, sampleRate: format.sampleRate)
+    }
+
+    private func averageProfiles(_ profiles: [[Float]]) -> [Float] {
+        guard let first = profiles.first, !first.isEmpty else { return [] }
+        let count = profiles.count
+        guard profiles.allSatisfy({ $0.count == first.count }) else { return [] }
+
+        var result = Array(repeating: Float(0), count: first.count)
+        for profile in profiles {
+            for index in profile.indices {
+                result[index] += profile[index]
+            }
+        }
+        return result.map { $0 / Float(count) }
     }
 
     private func makeFeatureVector(from samples: [Float], sampleRate: Double) -> [Float] {
@@ -164,8 +229,6 @@ final class VoiceIdentityManager: ObservableObject {
             let rolloff = spectralRolloff(frame: frame, sampleRate: sampleRate)
             let pitch = estimatedPitch(frame: frame, sampleRate: sampleRate)
 
-            // Per-frame values retain information about intonation and
-            // speaking dynamics instead of only storing one global average.
             frameFeatures.append([
                 rms,
                 zcr,
@@ -201,8 +264,6 @@ final class VoiceIdentityManager: ObservableObject {
 
         deviations = deviations.map { sqrt($0 / count) }
 
-        // Mean + variation captures both voice timbre and speaking style,
-        // including pitch/intonation movement and energy variation.
         let combined = means + deviations
         let norm = sqrt(combined.reduce(0) { $0 + $1 * $1 })
         return norm > 0 ? combined.map { $0 / norm } : combined
