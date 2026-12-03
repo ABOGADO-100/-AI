@@ -14,9 +14,14 @@ final class AppleFoundationLocalAIEngine: LocalAIEngine {
         Adapt humor to the user's mood and context.
         When the user is asking for serious help, prioritize accuracy and clarity.
         Do not pretend to have performed actions you cannot actually perform.
+        Use the open_stla_settings tool only when the person explicitly asks to open STLA's app settings.
+        Do not use tools for unrelated requests.
         Keep replies conversational and reasonably concise.
         """
-        self.session = LanguageModelSession(instructions: instructions)
+        self.session = LanguageModelSession(
+            tools: [OpenSTLASettingsTool()],
+            instructions: instructions
+        )
     }
 
     func generateResponse(for input: String) async -> String {
