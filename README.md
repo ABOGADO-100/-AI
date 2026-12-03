@@ -21,7 +21,7 @@
 - 音声設定
 - App Intents / Shortcuts
 
-### 次段階として追加済み
+### Phase 3 追加済み
 - ネットワーク状態監視（オフライン／オンライン／制限付き）
 - 「ローカル優先」モード表示
 - オンライン機能をローカルAIから分離する OnlineInfoProvider
@@ -29,6 +29,9 @@
 - STLAAction による操作レイヤー
 - 管理者専用操作を認証状態でゲートする仕組み
 - 音声入力ボタンから AssistantViewModel の状態管理を経由するよう修正
+- `STLAActionRegistry` による操作の集中管理と管理者権限ゲート
+- 実際に開けるXcodeプロジェクト（`STLA.xcodeproj`）と共有Schemeを追加
+- アプリバージョンを0.4.0へ更新
 
 ## Apple Foundation Models
 
@@ -62,7 +65,7 @@ STLAが実際に実行していない操作を、実行済みとしてユーザ�
 5. SNS連携
 6. オフライン→オンライン同期
 7. 記憶の自動整理・重要度付け
-8. iPhone 17実機向けXcodeプロジェクト整備と実機テスト
+8. iPhone 17実機でのビルド・権限・音声・Foundation Models実機テスト
 9. ユニットテスト／UIテスト
 
 ## 開発ブランチ
