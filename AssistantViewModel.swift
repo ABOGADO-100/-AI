@@ -92,12 +92,16 @@ final class AssistantViewModel: ObservableObject {
 
         Task {
             let memoryContext = memoryStore.context()
+            let mediumTermContext = memoryStore.mediumTermContext()
             let humorContext = memoryStore.humorContext()
             let prompt: String
 
             var contextSections: [String] = []
             if !memoryContext.isEmpty {
                 contextSections.append("長期記憶:\n\(memoryContext)")
+            }
+            if !mediumTermContext.isEmpty {
+                contextSections.append("最近の会話・出来事として覚えている中期記憶:\n\(mediumTermContext)")
             }
             if !humorContext.isEmpty {
                 contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\(humorContext)")
@@ -117,6 +121,7 @@ final class AssistantViewModel: ObservableObject {
 
             isProcessing = false
             storeMemoryIfRequested(input)
+            storeMediumTermConversation(input: input, response: response)
             avatarState = .idle
         }
     }
@@ -311,6 +316,22 @@ final class AssistantViewModel: ObservableObject {
         }
 
         return nil
+    }
+
+    private func storeMediumTermConversation(input: String, response: String) {
+        let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty else { return }
+
+        // Keep short-lived conversational material without turning every utterance
+        // into permanent memory. This gives STLA material it can reuse as a joke,
+        // callback, or context during the next couple of weeks.
+        let inputForMemory = normalized.count > 160 ? String(normalized.prefix(160)) + "…" : normalized
+        memoryStore.addMediumTerm("ユーザー: \(inputForMemory)", kind: .general)
+
+        let responseForMemory = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !responseForMemory.isEmpty && responseForMemory.count <= 160 {
+            memoryStore.addMediumTerm("STLA: \(responseForMemory)", kind: .humor)
+        }
     }
 
     private func storeMemoryIfRequested(_ input: String) {
