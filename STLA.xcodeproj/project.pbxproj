@@ -68,7 +68,7 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		500000000000000000000001 /* STLA */ = {isa = PBXNativeTarget; buildConfigurationList = 600000000000000000000002; buildPhases = (300000000000000000000001, 700000000000000000000001, ); buildRules = (); dependencies = (); name = STLA; productName = STLA; productReference = 200000000000000000000016; productType = "com.apple.product-type.application"; };
+		500000000000000000000001 /* STLA */ = {isa = PBXNativeTarget; buildConfigurationList = 600000000000000000000002; buildPhases = (300000000000000000000001, 700000000000000000000001, 700000000000000000000002, ); buildRules = (); dependencies = (); name = STLA; productName = STLA; productReference = 200000000000000000000016; productType = "com.apple.product-type.application"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
