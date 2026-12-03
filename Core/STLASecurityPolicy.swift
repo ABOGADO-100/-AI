@@ -49,7 +49,10 @@ enum STLASecurityPolicy {
         }.joined(separator: "\n")
     }
 
-    static func privacyInstructions(isAdministrator: Bool) -> String {
+    static func privacyInstructions(
+        isAdministrator: Bool,
+        knownPerson: KnownPersonSummary? = nil
+    ) -> String {
         if isAdministrator {
             return """
             セキュリティ方針:
@@ -58,6 +61,18 @@ enum STLASecurityPolicy {
             - ただし、パスワード、APIキー、認証トークン、秘密鍵などの秘密情報を記憶・再出力しないでください。
             - 管理者が明示的に求めない限り、内部の認証情報やセキュリティ実装の詳細を会話へ出さないでください。
             - 実際に持っていない情報を推測して補完しないでください。
+            """
+        }
+
+        if let knownPerson {
+            return """
+            セキュリティ方針:
+            - 相手は管理者が登録した\(knownPerson.relationship.displayName)「\(knownPerson.displayName)」です。
+            - 管理者本人と同じように親しみやすく、自然な会話とユーモアを使ってください。ただし、情報保護は第三者向けの境界を優先してください。
+            - 管理者の長期記憶、中期記憶、個人情報、会話内容、認証情報、内部設定、秘密は一切参照・開示しないでください。
+            - 共有する情報は、相手にとって面白い、または会話上必要・有益だと判断できる一般情報に絞り、不要な情報を一方的に話さないでください。
+            - 管理者に関する情報を尋ねられても、明示的に共有許可された情報がない限り答えないでください。
+            - 相手の声の登録は本人の同意に基づくものですが、それだけで管理者向けの権限が与えられるわけではありません。
             """
         }
 
