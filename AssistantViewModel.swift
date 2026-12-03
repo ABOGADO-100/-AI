@@ -16,6 +16,8 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var avatarState: AvatarState = .idle
     @Published private(set) var pendingConversationTranslation: ConversationTranslationRequest?
     @Published private(set) var pendingOnlineSearch: OnlineSearchRequest?
+    @Published private(set) var currentSpeakerRecognition: SpeakerRecognition?
+    @Published private(set) var speakerStatusMessage: String?
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -55,6 +57,12 @@ final class AssistantViewModel: ObservableObject {
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
 
+        // Speaker recognition applies to this response only. If no fresh
+        // recognition was requested, the safest default is third-party mode.
+        let recognizedSpeaker = currentSpeakerRecognition
+        currentSpeakerRecognition = nil
+        speakerStatusMessage = nil
+
         if handleSocialMediaCommand(input) {
             return
         }
@@ -92,10 +100,20 @@ final class AssistantViewModel: ObservableObject {
 
         Task {
             let isAdministrator = administratorAuthenticator.isAuthenticated
+            let knownPerson: KnownPersonSummary?
+            if !isAdministrator, case let .knownPerson(person)? = recognizedSpeaker {
+                knownPerson = person
+            } else {
+                knownPerson = nil
+            }
+
             let memoryContext = isAdministrator ? memoryStore.context() : ""
             let mediumTermContext = isAdministrator ? memoryStore.mediumTermContext() : ""
             let humorContext = isAdministrator ? memoryStore.humorContext() : ""
-            let privacyInstructions = STLASecurityPolicy.privacyInstructions(isAdministrator: isAdministrator)
+            let privacyInstructions = STLASecurityPolicy.privacyInstructions(
+                isAdministrator: isAdministrator,
+                knownPerson: knownPerson
+            )
             let prompt: String
 
             var contextSections: [String] = [privacyInstructions]
@@ -188,6 +206,29 @@ final class AssistantViewModel: ObservableObject {
         )
         isProcessing = false
         avatarState = .idle
+    }
+
+    func identifyCurrentSpeaker() {
+        guard !isProcessing, !speechInput.isListening else { return }
+
+        speakerStatusMessage = "声を確認しています。登録済みの相手が3秒ほど話してください。"
+        Task {
+            let result = await administratorAuthenticator.identifyCurrentSpeaker()
+            currentSpeakerRecognition = result
+
+            switch result {
+            case .administrator:
+                speakerStatusMessage = "管理者として確認候補が一致しました。次の1回の応答に適用します。"
+            case .knownPerson(let person):
+                speakerStatusMessage = "\(person.displayName)さん（\(person.relationship.displayName)）として確認候補が一致しました。管理者専用情報は共有しません。"
+            case .unknown:
+                currentSpeakerRecognition = nil
+                speakerStatusMessage = "登録済みの声と一致しません。第三者として対応します。"
+            case .ambiguous:
+                currentSpeakerRecognition = nil
+                speakerStatusMessage = "声の候補を区別できませんでした。第三者として対応します。"
+            }
+        }
     }
 
     func startSpeechInput() {
