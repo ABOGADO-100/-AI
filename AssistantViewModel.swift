@@ -54,24 +54,26 @@ final class AssistantViewModel: ObservableObject {
         Task {
             let memoryContext = memoryStore.context()
             let prompt: String
+
             if memoryContext.isEmpty {
                 prompt = input
             } else {
                 prompt = """
                 参考にできるユーザー記憶:
-                (memoryContext)
+                \(memoryContext)
 
                 今回のユーザー入力:
-                (input)
+                \(input)
                 """
             }
 
             let response = await engine.generateResponse(for: prompt)
             messages.append(AssistantMessage(role: .assistant, text: response))
+
             avatarState = .speaking
             voiceManager.speak(response)
-            isProcessing = false
 
+            isProcessing = false
             storeMemoryIfRequested(input)
             avatarState = .idle
         }
@@ -103,13 +105,15 @@ final class AssistantViewModel: ObservableObject {
                 context: context
             )
 
-            // 相棒感を優先し、通常の成功結果は会話へ逐一流さない。
-            // 実行そのものは行い、必要な場合だけ設定で表示できる。
             if companionPreferences.showRoutineActionResults {
-                messages.append(AssistantMessage(role: .system, text: result))
+                messages.append(
+                    AssistantMessage(
+                        role: .system,
+                        text: result
+                    )
+                )
             }
         } catch {
-            // 失敗や権限不足は、ユーザーが状況を把握できるよう短く通知する。
             messages.append(
                 AssistantMessage(
                     role: .system,
