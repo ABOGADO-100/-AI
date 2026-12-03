@@ -101,8 +101,12 @@ final class AdministratorAuthenticator: ObservableObject {
             let result = try await voiceIdentityManager.identifyCurrentSpeaker()
             switch result {
             case .administrator:
-                establishAdministratorSession()
-            case .knownPerson, .unknown, .ambiguous:
+                // Speaker classification alone never grants administrator access.
+                // The dedicated administrator authentication action is required.
+                if !isAuthenticated {
+                    clearAdministratorSession()
+                }
+            case .knownPerson(_), .unknown, .ambiguous:
                 // A different or uncertain speaker must not inherit an existing
                 // administrator session.
                 clearAdministratorSession()
