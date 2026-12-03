@@ -136,15 +136,13 @@ final class MemoryStore: ObservableObject {
     func context(limit: Int = 12) -> String {
         rankedMemories(limit: limit)
             .map { "- [($0.kind.rawValue)] ($0.text)" }
-            .joined(separator: "
-")
+            .joined(separator: "\\n")
     }
 
     func humorContext(limit: Int = 16) -> String {
         rankedMemories(limit: limit, kinds: [.humor])
             .map { "- ($0.text)" }
-            .joined(separator: "
-")
+            .joined(separator: "\\n")
     }
 
     func markUsed(texts: [String]) {
