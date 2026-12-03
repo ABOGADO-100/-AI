@@ -1,22 +1,26 @@
 import AVFoundation
+import CoreLocation
 import Foundation
 
 @MainActor
 final class VoiceManager: ObservableObject {
     @Published var isVoiceEnabled = false
     @Published var selectedGender: VoiceGender = .female
+    @Published private(set) var speechEnvironmentDescription = "周囲の状況を確認していません"
 
+    let contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
-    private let settings = VoiceSettings()
+    private let environmentMonitor = SpeechEnvironmentMonitor()
 
     init() {
-        isVoiceEnabled = settings.isEnabled
-        selectedGender = settings.gender
+        isVoiceEnabled = contextSettings.isEnabled
+        selectedGender = contextSettings.gender
+        refreshEnvironmentDescription()
     }
 
     func setVoiceEnabled(_ enabled: Bool) {
         isVoiceEnabled = enabled
-        settings.isEnabled = enabled
+        contextSettings.isEnabled = enabled
         if !enabled {
             stop()
         }
@@ -24,19 +28,132 @@ final class VoiceManager: ObservableObject {
 
     func setGender(_ gender: VoiceGender) {
         selectedGender = gender
-        settings.gender = gender
+        contextSettings.gender = gender
+    }
+
+    func setLocationAwarenessEnabled(_ enabled: Bool) {
+        contextSettings.locationAwarenessEnabled = enabled
+        if enabled {
+            environmentMonitor.start()
+        } else {
+            environmentMonitor.stop()
+        }
+        refreshEnvironmentDescription()
+    }
+
+    func requestLocationPermissionIfNeeded() {
+        environmentMonitor.start()
+        refreshEnvironmentDescription()
     }
 
     func speak(_ text: String) {
         guard isVoiceEnabled else { return }
 
+        if contextSettings.isWithinSchoolQuietHours() {
+            stop()
+            return
+        }
+
+        if contextSettings.publicPlaceQuietMode {
+            stop()
+            return
+        }
+
+        if contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech {
+            stop()
+            return
+        }
+
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = 0.5
-        utterance.voice = settings.preferredJapaneseVoice()
+        utterance.voice = contextSettings.preferredJapaneseVoice()
         synthesizer.speak(utterance)
     }
 
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
+    }
+
+    private func refreshEnvironmentDescription() {
+        speechEnvironmentDescription = environmentMonitor.statusDescription
+    }
+}
+
+@MainActor
+private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegate {
+    private let locationManager = CLLocationManager()
+    private(set) var latestSpeed: CLLocationSpeed?
+    private(set) var authorizationStatus: CLAuthorizationStatus
+
+    var shouldSuppressSpeech: Bool {
+        guard let speed = latestSpeed, speed >= 1.6 else { return false }
+        return true
+    }
+
+    var statusDescription: String {
+        switch authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            if let speed = latestSpeed, speed >= 1.6 {
+                return "移動中のため音声を控えます"
+            }
+            return "位置情報による移動状況を確認中"
+        case .denied, .restricted:
+            return "位置情報は無効です（授業時間・手動静音設定は有効）"
+        case .notDetermined:
+            return "位置情報の許可が必要です"
+        @unknown default:
+            return "位置情報の状態を確認できません"
+        }
+    }
+
+    override init() {
+        authorizationStatus = locationManager.authorizationStatus
+        super.init()
+        locationManager.delegate = self
+        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        locationManager.distanceFilter = 25
+        locationManager.pausesLocationUpdatesAutomatically = true
+        locationManager.allowsBackgroundLocationUpdates = false
+    }
+
+    func start() {
+        authorizationStatus = locationManager.authorizationStatus
+        switch authorizationStatus {
+        case .authorizedAlways, .authorizedWhenInUse:
+            locationManager.startUpdatingLocation()
+        case .notDetermined:
+            locationManager.requestWhenInUseAuthorization()
+        case .denied, .restricted:
+            latestSpeed = nil
+        @unknown default:
+            latestSpeed = nil
+        }
+    }
+
+    func stop() {
+        locationManager.stopUpdatingLocation()
+        latestSpeed = nil
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorizationStatus = manager.authorizationStatus
+        if authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse {
+            manager.startUpdatingLocation()
+        } else {
+            manager.stopUpdatingLocation()
+            latestSpeed = nil
+        }
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last,
+              location.horizontalAccuracy >= 0,
+              abs(location.timestamp.timeIntervalSinceNow) < 30 else { return }
+
+        latestSpeed = location.speed >= 0 ? location.speed : nil
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        latestSpeed = nil
     }
 }
