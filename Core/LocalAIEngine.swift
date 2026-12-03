@@ -1,9 +1,11 @@
 import Foundation
 
+@MainActor
 protocol LocalAIEngine {
     func generateResponse(for input: String) async -> String
 }
 
+@MainActor
 final class DemoLocalAIEngine: LocalAIEngine {
     private let personality: AssistantPersonality
 
@@ -12,7 +14,6 @@ final class DemoLocalAIEngine: LocalAIEngine {
     }
 
     func generateResponse(for input: String) async -> String {
-        // Phase 1: deterministic offline engine for UI and conversation testing.
         return personality.response(to: input)
     }
 }
