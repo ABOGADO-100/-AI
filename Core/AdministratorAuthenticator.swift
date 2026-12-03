@@ -58,6 +58,63 @@ final class AdministratorAuthenticator: ObservableObject {
         return await authenticate()
     }
 
+    func enrollKnownPersonVoice(
+        name: String,
+        relationship: KnownPersonRelationship,
+        consentConfirmed: Bool
+    ) async -> Bool {
+        guard isAuthenticated else {
+            errorMessage = "友人・家族の声を登録するには管理者認証が必要です。"
+            return false
+        }
+
+        do {
+            try await voiceIdentityManager.enrollKnownPerson(
+                name: name,
+                relationship: relationship,
+                consentConfirmed: consentConfirmed
+            )
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func removeKnownPersonVoice(id: UUID) {
+        guard isAuthenticated else {
+            errorMessage = "登録情報を変更するには管理者認証が必要です。"
+            return
+        }
+
+        do {
+            try voiceIdentityManager.removeKnownPerson(id: id)
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func identifyCurrentSpeaker() async -> SpeakerRecognition {
+        do {
+            let result = try await voiceIdentityManager.identifyCurrentSpeaker()
+            switch result {
+            case .administrator:
+                establishAdministratorSession()
+            case .knownPerson, .unknown, .ambiguous:
+                // A different or uncertain speaker must not inherit an existing
+                // administrator session.
+                clearAdministratorSession()
+            }
+            return result
+        } catch {
+            clearAdministratorSession()
+            errorMessage = error.localizedDescription
+            return .unknown
+        }
+    }
+
     func removeVoiceEnrollment() {
         guard isAuthenticated else {
             errorMessage = "先に管理者認証を行ってください。"
