@@ -82,6 +82,15 @@ final class SocialFeedMonitor: ObservableObject {
         task.setTaskCompleted(success: true)
     }
 
+    func context() -> String {
+        guard !latestItems.isEmpty else { return "" }
+
+        return latestItems.prefix(10).enumerated().map { index, item in
+            let source = item.url?.absoluteString ?? "情報源URLなし"
+            return "(index + 1). (item.title)\n(item.snippet)\n情報源: (source)"
+        }.joined(separator: "\n\n")
+    }
+
     func refreshIfNeeded(force: Bool = false) async {
         guard !isFetching else { return }
 
