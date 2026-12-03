@@ -13,10 +13,12 @@ final class AssistantViewModel: ObservableObject {
     @Published var isProcessing = false
 
     let voiceManager = VoiceManager()
+    let speechInput = SpeechInputManager()
+
     private let engine: LocalAIEngine
 
-    init(engine: LocalAIEngine = DemoLocalAIEngine()) {
-        self.engine = engine
+    init(engine: LocalAIEngine? = nil) {
+        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
     }
 
     func send() {
@@ -33,5 +35,14 @@ final class AssistantViewModel: ObservableObject {
             voiceManager.speak(response)
             isProcessing = false
         }
+    }
+
+    func useSpeechTranscript() {
+        let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !transcript.isEmpty else { return }
+
+        inputText = transcript
+        speechInput.stopListening()
+        send()
     }
 }
