@@ -4,10 +4,17 @@ import SwiftUI
 struct STLAApp: App {
     @StateObject private var assistant = AssistantViewModel()
 
+    init() {
+        SocialFeedMonitor.registerBackgroundTask()
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(assistant)
+                .task {
+                    SocialFeedMonitor.shared.start()
+                }
         }
     }
 }
