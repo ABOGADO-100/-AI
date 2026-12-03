@@ -29,7 +29,7 @@ enum STLASecurityPolicy {
             return false
         }
 
-        let phonePattern = #"(?<!\\d)(?:0\\d{1,4}[- ]?\\d{1,4}[- ]?\\d{3,4})(?!\\d)"#
+        let phonePattern = #"(?<!\d)(?:0\d{1,4}[- ]?\d{1,4}[- ]?\d{3,4})(?!\d)"#
         if normalized.range(of: phonePattern, options: .regularExpression) != nil {
             return false
         }
