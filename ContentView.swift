@@ -6,6 +6,7 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingAdmin = false
     @State private var showingTranslation = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
@@ -139,6 +140,14 @@ struct ContentView: View {
             }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active {
+                    // Lock administrator context whenever STLA leaves the foreground.
+                    // This is deliberately conservative: a third party may receive
+                    // the unlocked device while the app is backgrounded.
+                    assistant.administratorAuthenticator.lock()
+                }
             }
         }
     }
