@@ -6,10 +6,10 @@ struct AssistantPersonality {
 
     static let defaultPersonality = AssistantPersonality(
         name: "STLA",
-        humorLevel: 0.8
+        humorLevel: 0.95
     )
 
-    func response(to input: String) -> String {
+    func response(to input: String, humorContext: String = "") -> String {
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !normalized.isEmpty else {
@@ -30,6 +30,14 @@ struct AssistantPersonality {
 
         if normalized.contains("誰") || normalized.contains("名前") {
             return "僕はSTLA。あなたの毎日に居候する予定のAIです。家賃は取りません。"
+        }
+
+        if normalized.contains("冗談") || normalized.contains("ギャグ") {
+            return "任せてください。ユーモア回路は常時稼働中です。たまに滑りますが、それも仕様です。"
+        }
+
+        if !humorContext.isEmpty && humorLevel >= 0.9 {
+            return "「(normalized)」ですね。\n\n(humorContext)\n\nさて、ちゃんと答えます。"
         }
 
         return "「" + normalized + "」ですね。今はローカルモードで考えています。まだ僕の知識は育成中ですが、ここから強くしていきます。"
