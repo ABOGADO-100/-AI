@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantViewModel
     @State private var showingSettings = false
     @State private var showingAdmin = false
+    @State private var showingTranslation = false
 
     var body: some View {
         NavigationStack {
@@ -81,6 +82,13 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
+                        showingTranslation = true
+                    } label: {
+                        Image(systemName: "character.book.closed")
+                    }
+                    .accessibilityLabel("翻訳")
+
+                    Button {
                         showingSettings = true
                     } label: {
                         Image(systemName: "gearshape")
@@ -100,6 +108,9 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingAdmin) {
                 AdministratorView()
+            }
+            .sheet(isPresented: $showingTranslation) {
+                TranslationView()
             }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
@@ -122,6 +133,16 @@ private struct SettingsView: View {
                     )
 
                     Text("オフにすると、STLAは通常の内部処理や成功した操作結果を会話へ逐一表示せず、自然な相棒として応答します。失敗や権限不足など、対応が必要な情報は表示します。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("言語") {
+                    Label("標準言語", systemImage: "globe")
+                    Text("日本語")
+                        .foregroundStyle(.secondary)
+
+                    Text("翻訳機能では、翻訳先の標準言語として日本語を使用します。翻訳画面から英語、中国語、韓国語などの言語へ変更できます。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
