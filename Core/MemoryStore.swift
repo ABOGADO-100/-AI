@@ -44,6 +44,7 @@ final class MemoryStore: ObservableObject {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let directory = base.appendingPathComponent("STLA", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
         self.fileURL = directory.appendingPathComponent("memories.json")
         self.mediumTermFileURL = directory.appendingPathComponent("medium-term-memories.json")
         load()
@@ -53,7 +54,7 @@ final class MemoryStore: ObservableObject {
 
     func add(_ text: String, kind: MemoryKind = .general) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return }
 
         let normalized = value.lowercased()
         if let index = memories.firstIndex(where: { $0.text.lowercased() == normalized }) {
@@ -72,6 +73,12 @@ final class MemoryStore: ObservableObject {
 
         memories = Array(memories.sorted { $0.createdAt < $1.createdAt }.suffix(200))
         save()
+    }
+
+    /// Allows STLA itself to propose a durable memory after internally judging
+    /// that it is useful. The same privacy filter applies as for user-requested memory.
+    func addAIJudgedMemory(_ text: String, kind: MemoryKind = .general) {
+        add(text, kind: kind)
     }
 
     func forget(_ text: String) {
@@ -210,7 +217,7 @@ final class MemoryStore: ObservableObject {
 
     private func saveMediumTerm() {
         guard let data = try? JSONEncoder().encode(mediumTermMemories) else { return }
-        try? data.write(to: mediumTermFileURL, options: .atomic)
+        try? data.write(to: mediumTermFileURL, options: [.atomic, .completeFileProtection])
     }
 
     private func load() {
@@ -238,6 +245,6 @@ final class MemoryStore: ObservableObject {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(memories) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 }
