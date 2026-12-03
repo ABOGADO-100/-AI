@@ -344,7 +344,7 @@ final class AssistantViewModel: ObservableObject {
 
     private func judgeAndStoreLongTermMemory(input: String, response: String) async {
         let candidatePrompt = """
-        (STLASecurityPolicy.administratorMemoryBoundary)
+        \(STLASecurityPolicy.administratorMemoryBoundary)
 
         あなたはSTLA自身です。今回の会話から、今後の長期的な相棒関係に本当に役立つ「1つまで」の記憶候補を自律的に選んでください。
         条件:
@@ -356,10 +356,10 @@ final class AssistantViewModel: ObservableObject {
         - 理由や分析は書かない。
 
         ユーザー:
-        (input)
+        \(input)
 
         STLA:
-        (response)
+        \(response)
         """
 
         let decision = await engine.generateResponse(for: candidatePrompt)
