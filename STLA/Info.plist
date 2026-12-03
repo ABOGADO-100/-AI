@@ -16,6 +16,8 @@
     <string>12</string>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>ストラが周囲への音声出力を調整するため、端末内で位置と移動状況を確認します。位置履歴は保存しません。</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>STLAが音声会話と管理者の声の確認を行うためにマイクを使用します。</string>
     <key>NSSpeechRecognitionUsageDescription</key>
