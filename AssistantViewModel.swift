@@ -97,10 +97,10 @@ final class AssistantViewModel: ObservableObject {
 
             var contextSections: [String] = []
             if !memoryContext.isEmpty {
-                contextSections.append("長期記憶:\n\\(memoryContext)")
+                contextSections.append("長期記憶:\n\(memoryContext)")
             }
             if !humorContext.isEmpty {
-                contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\\(humorContext)")
+                contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\(humorContext)")
             }
 
             if contextSections.isEmpty {
