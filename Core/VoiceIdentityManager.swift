@@ -3,6 +3,46 @@ import Combine
 import Foundation
 import Security
 
+enum KnownPersonRelationship: String, CaseIterable, Codable, Identifiable {
+    case friend
+    case family
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .friend: return "友人"
+        case .family: return "家族"
+        }
+    }
+}
+
+struct KnownPersonSummary: Identifiable, Equatable {
+    let id: UUID
+    let displayName: String
+    let relationship: KnownPersonRelationship
+}
+
+enum SpeakerRecognition: Equatable {
+    case administrator
+    case knownPerson(KnownPersonSummary)
+    case unknown
+    case ambiguous
+}
+
+private struct StoredKnownPersonVoiceProfile: Codable {
+    let id: UUID
+    let displayName: String
+    let relationship: KnownPersonRelationship
+    let createdAt: Date
+    let consentedAt: Date
+    let featureVector: [Float]
+
+    var summary: KnownPersonSummary {
+        KnownPersonSummary(id: id, displayName: displayName, relationship: relationship)
+    }
+}
+
 @MainActor
 final class VoiceIdentityManager: ObservableObject {
     enum VoiceIdentityError: LocalizedError {
@@ -11,6 +51,10 @@ final class VoiceIdentityManager: ObservableObject {
         case profileNotEnrolled
         case keychainFailed
         case voiceMismatch
+        case invalidName
+        case consentRequired
+        case profileLimitReached
+        case duplicateName
 
         var errorDescription: String? {
             switch self {
@@ -23,7 +67,15 @@ final class VoiceIdentityManager: ObservableObject {
             case .keychainFailed:
                 return "管理者の声の安全な保存領域へアクセスできませんでした。"
             case .voiceMismatch:
-                return "管理者の声として確認できませんでした。"
+                return "登録された声と十分に一致しませんでした。"
+            case .invalidName:
+                return "呼び名は1〜40文字で入力してください。"
+            case .consentRequired:
+                return "登録する本人の明示的な同意を確認してください。"
+            case .profileLimitReached:
+                return "登録できる友人・家族の声は最大20人です。"
+            case .duplicateName:
+                return "同じ呼び名が登録されています。別の呼び名を使用してください。"
             }
         }
     }
@@ -37,6 +89,18 @@ final class VoiceIdentityManager: ObservableObject {
     @Published private(set) var isVerifying = false
     @Published private(set) var isEnrolling = false
     @Published private(set) var enrollmentStep = 0
+    @Published private(set) var knownPeople: [KnownPersonSummary] = []
+    @Published private(set) var isIdentifyingSpeaker = false
+
+    var canIdentifySpeakers: Bool {
+        isEnrolled || !knownPeople.isEmpty
+    }
+
+    let knownPersonEnrollmentPrompts: [EnrollmentPrompt] = [
+        EnrollmentPrompt(id: 1, text: "こんにちは、ストラ。"),
+        EnrollmentPrompt(id: 2, text: "声の登録と照合に同意します。"),
+        EnrollmentPrompt(id: 3, text: "今日もよろしくお願いします。")
+    ]
 
     let enrollmentPrompts: [EnrollmentPrompt] = [
         EnrollmentPrompt(id: 1, text: "こんにちは、STLA。"),
@@ -46,10 +110,15 @@ final class VoiceIdentityManager: ObservableObject {
 
     private let keychainService = "com.stla.ai.voice-identity"
     private let keychainAccount = "administrator-voice-profile"
+    private let knownPeopleKeychainAccount = "known-person-voice-profiles"
     private let captureDuration: TimeInterval = 3.0
+    private let minimumSpeakerSimilarity: Float = 0.88
+    private let minimumSpeakerMargin: Float = 0.035
+    private let maximumKnownPeople = 20
 
     init() {
         isEnrolled = loadProfile() != nil
+        knownPeople = loadKnownPersonProfiles().map(\.summary)
     }
 
     func enroll() async throws {
@@ -89,23 +158,127 @@ final class VoiceIdentityManager: ObservableObject {
     }
 
     func verify() async throws -> Bool {
-        guard let stored = loadProfile() else {
+        guard loadProfile() != nil else {
             throw VoiceIdentityError.profileNotEnrolled
+        }
+
+        let recognition = try await identifyCurrentSpeaker()
+        guard recognition == .administrator else {
+            throw VoiceIdentityError.voiceMismatch
+        }
+        return true
+    }
+
+    /// Registers a friend or family member only after the administrator confirms
+    /// that the person has explicitly consented to local voice-feature storage.
+    /// Raw audio is processed in memory and is never written to disk.
+    func enrollKnownPerson(
+        name: String,
+        relationship: KnownPersonRelationship,
+        consentConfirmed: Bool
+    ) async throws {
+        guard consentConfirmed else { throw VoiceIdentityError.consentRequired }
+
+        let normalizedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedName.isEmpty, normalizedName.count <= 40 else {
+            throw VoiceIdentityError.invalidName
+        }
+
+        var storedProfiles = loadKnownPersonProfiles()
+        guard storedProfiles.count < maximumKnownPeople else {
+            throw VoiceIdentityError.profileLimitReached
+        }
+        guard !storedProfiles.contains(where: {
+            $0.displayName.localizedCaseInsensitiveCompare(normalizedName) == .orderedSame
+        }) else {
+            throw VoiceIdentityError.duplicateName
         }
 
         try await requestMicrophonePermissionIfNeeded()
 
-        isVerifying = true
-        defer { isVerifying = false }
-
-        let current = try await captureVoiceProfile()
-        let similarity = cosineSimilarity(stored, current)
-
-        guard similarity >= 0.88 else {
-            throw VoiceIdentityError.voiceMismatch
+        isEnrolling = true
+        enrollmentStep = 0
+        defer {
+            isEnrolling = false
+            enrollmentStep = 0
         }
 
-        return true
+        var samples: [[Float]] = []
+        samples.reserveCapacity(knownPersonEnrollmentPrompts.count)
+
+        for prompt in knownPersonEnrollmentPrompts {
+            enrollmentStep = prompt.id
+            try await Task.sleep(nanoseconds: 700_000_000)
+            let vector = try await captureVoiceProfile()
+            guard !vector.isEmpty else { throw VoiceIdentityError.recordingFailed }
+            samples.append(vector)
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+
+        let combined = averageProfiles(samples)
+        guard !combined.isEmpty else { throw VoiceIdentityError.recordingFailed }
+
+        let profile = StoredKnownPersonVoiceProfile(
+            id: UUID(),
+            displayName: normalizedName,
+            relationship: relationship,
+            createdAt: .now,
+            consentedAt: .now,
+            featureVector: combined
+        )
+        storedProfiles.append(profile)
+        try saveKnownPersonProfiles(storedProfiles)
+        knownPeople = storedProfiles.map(\.summary)
+    }
+
+    func removeKnownPerson(id: UUID) throws {
+        let remaining = loadKnownPersonProfiles().filter { $0.id != id }
+        try saveKnownPersonProfiles(remaining)
+        knownPeople = remaining.map(\.summary)
+    }
+
+    /// Performs a single, user-initiated short voice sample. This is not
+    /// background listening or continuous speaker diarization.
+    func identifyCurrentSpeaker() async throws -> SpeakerRecognition {
+        let knownProfiles = loadKnownPersonProfiles()
+        guard isEnrolled || !knownProfiles.isEmpty else {
+            throw VoiceIdentityError.profileNotEnrolled
+        }
+
+        try await requestMicrophonePermissionIfNeeded()
+        isIdentifyingSpeaker = true
+        defer { isIdentifyingSpeaker = false }
+
+        let current = try await captureVoiceProfile()
+        var candidates: [(score: Float, recognition: SpeakerRecognition)] = []
+
+        if let administratorProfile = loadProfile() {
+            candidates.append((
+                cosineSimilarity(administratorProfile, current),
+                .administrator
+            ))
+        }
+
+        for profile in knownProfiles {
+            candidates.append((
+                cosineSimilarity(profile.featureVector, current),
+                .knownPerson(profile.summary)
+            ))
+        }
+
+        let ranked = candidates.sorted { $0.score > $1.score }
+        guard let best = ranked.first, best.score >= minimumSpeakerSimilarity else {
+            return .unknown
+        }
+
+        // Similar scores are deliberately treated as uncertain. Uncertain
+        // matches must never be used to reveal administrator-only information.
+        if ranked.count > 1,
+           best.score - ranked[1].score < minimumSpeakerMargin {
+            return .ambiguous
+        }
+
+        return best.recognition
     }
 
     func removeEnrollment() {
@@ -116,6 +289,47 @@ final class VoiceIdentityManager: ObservableObject {
         ]
         SecItemDelete(query as CFDictionary)
         isEnrolled = false
+    }
+
+    private func saveKnownPersonProfiles(
+        _ profiles: [StoredKnownPersonVoiceProfile]
+    ) throws {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: knownPeopleKeychainAccount
+        ]
+
+        SecItemDelete(query as CFDictionary)
+        guard !profiles.isEmpty else { return }
+
+        let data = try JSONEncoder().encode(profiles)
+        var saveQuery = query
+        saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        saveQuery[kSecValueData as String] = data
+
+        let status = SecItemAdd(saveQuery as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw VoiceIdentityError.keychainFailed
+        }
+    }
+
+    private func loadKnownPersonProfiles() -> [StoredKnownPersonVoiceProfile] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: knownPeopleKeychainAccount,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ]
+
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else {
+            return []
+        }
+
+        return (try? JSONDecoder().decode([StoredKnownPersonVoiceProfile].self, from: data)) ?? []
     }
 
     private func requestMicrophonePermissionIfNeeded() async throws {
