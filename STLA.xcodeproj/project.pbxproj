@@ -34,11 +34,9 @@
 		100000000000000000000021 /* TranslationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000021 /* TranslationManager.swift */; };
 		100000000000000000000022 /* TranslationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000022 /* TranslationView.swift */; };
 		100000000000000000000023 /* OnlineSearchProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000023 /* OnlineSearchProvider.swift */; };
-\t\t100000000000000000000024 /* SocialFeedMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000024 /* SocialFeedMonitor.swift */; };
+		100000000000000000000024 /* SocialFeedMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000024 /* SocialFeedMonitor.swift */; };
 		100000000000000000000025 /* STLASecurityPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000025 /* STLASecurityPolicy.swift */; };
-		100000000000000000000026 /* VoiceIdentityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* VoiceIdentityManager.swift */; };
-		// = {isa = PBXBuildFile; fileRef = 200000000000000000000024 /* SocialFeedMonitor.swift */; };
-/* End PBXBuildFile section */
+		100000000000000000000026 /* VoiceIdentityManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000026 /* VoiceIdentityManager.swift */; };/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		200000000000000000000001 /* STLAApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = STLAApp.swift; sourceTree = "<group>"; };
@@ -69,7 +67,7 @@
 		200000000000000000000021 /* TranslationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationManager.swift; sourceTree = "<group>"; };
 		200000000000000000000022 /* TranslationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranslationView.swift; sourceTree = "<group>"; };
 		200000000000000000000023 /* OnlineSearchProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnlineSearchProvider.swift; sourceTree = "<group>"; };
-\t\t200000000000000000000024 /* SocialFeedMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialFeedMonitor.swift; sourceTree = "<group>"; };
+		200000000000000000000024 /* SocialFeedMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SocialFeedMonitor.swift; sourceTree = "<group>"; };
 		200000000000000000000016 /* STLA.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = STLA.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
