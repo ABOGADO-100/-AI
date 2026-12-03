@@ -34,15 +34,21 @@ final class MemoryStore: ObservableObject {
     }
 
     @Published private(set) var memories: [Memory] = []
+    @Published private(set) var mediumTermMemories: [Memory] = []
 
     private let fileURL: URL
+    private let mediumTermFileURL: URL
+    private let mediumTermLifetime: TimeInterval = 14 * 24 * 60 * 60
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         let directory = base.appendingPathComponent("STLA", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.fileURL = directory.appendingPathComponent("memories.json")
+        self.mediumTermFileURL = directory.appendingPathComponent("medium-term-memories.json")
         load()
+        loadMediumTerm()
+        pruneMediumTerm()
     }
 
     func add(_ text: String, kind: MemoryKind = .general) {
@@ -83,6 +89,43 @@ final class MemoryStore: ObservableObject {
         save()
     }
 
+    func addMediumTerm(_ text: String, kind: MemoryKind = .general) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+
+        let normalized = value.lowercased()
+        if let index = mediumTermMemories.firstIndex(where: { $0.text.lowercased() == normalized }) {
+            let existing = mediumTermMemories[index]
+            mediumTermMemories[index] = Memory(
+                id: existing.id,
+                text: existing.text,
+                kind: kind == .general ? existing.kind : kind,
+                createdAt: existing.createdAt,
+                lastUsedAt: .now,
+                useCount: existing.useCount + 1
+            )
+        } else {
+            mediumTermMemories.append(Memory(text: value, kind: kind))
+        }
+
+        mediumTermMemories = Array(mediumTermMemories.sorted { $0.createdAt < $1.createdAt }.suffix(100))
+        saveMediumTerm()
+    }
+
+    func mediumTermContext(limit: Int = 12) -> String {
+        pruneMediumTerm()
+        return rankedMemories(from: mediumTermMemories, limit: limit)
+            .map { "- [中期] ($0.text)" }
+            .joined(separator: "\n")
+    }
+
+    func forgetMediumTerm(_ text: String) {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        mediumTermMemories.removeAll { $0.text.localizedCaseInsensitiveContains(value) }
+        saveMediumTerm()
+    }
+
     func context(limit: Int = 12) -> String {
         rankedMemories(limit: limit)
             .map { "- [($0.kind.rawValue)] ($0.text)" }
@@ -119,7 +162,15 @@ final class MemoryStore: ObservableObject {
         limit: Int,
         kinds: Set<MemoryKind>? = nil
     ) -> [Memory] {
-        memories
+        rankedMemories(from: memories, limit: limit, kinds: kinds)
+    }
+
+    private func rankedMemories(
+        from source: [Memory],
+        limit: Int,
+        kinds: Set<MemoryKind>? = nil
+    ) -> [Memory] {
+        source
             .filter { kinds?.contains($0.kind) ?? true }
             .sorted {
                 let lhsScore = score($0)
@@ -138,6 +189,28 @@ final class MemoryStore: ObservableObject {
             max(0, 1 - Date().timeIntervalSince($0) / (60 * 60 * 24 * 30))
         } ?? 0
         return Double(memory.useCount) * 0.25 + recency + (memory.kind == .humor ? 0.5 : 0)
+    }
+
+    private func loadMediumTerm() {
+        guard let data = try? Data(contentsOf: mediumTermFileURL),
+              let decoded = try? JSONDecoder().decode([Memory].self, from: data) else {
+            return
+        }
+        mediumTermMemories = decoded
+    }
+
+    private func pruneMediumTerm() {
+        let cutoff = Date().addingTimeInterval(-mediumTermLifetime)
+        let before = mediumTermMemories.count
+        mediumTermMemories.removeAll { $0.createdAt < cutoff }
+        if mediumTermMemories.count != before {
+            saveMediumTerm()
+        }
+    }
+
+    private func saveMediumTerm() {
+        guard let data = try? JSONEncoder().encode(mediumTermMemories) else { return }
+        try? data.write(to: mediumTermFileURL, options: .atomic)
     }
 
     private func load() {
