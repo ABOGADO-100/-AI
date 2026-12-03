@@ -148,6 +148,20 @@ private struct SettingsView: View {
     @Environment(.dismiss) private var dismiss
     @EnvironmentObject private var assistant: AssistantViewModel
 
+    private static func timeToday(minutes: Int) -> Date {
+        Calendar.current.date(
+            bySettingHour: minutes / 60,
+            minute: minutes % 60,
+            second: 0,
+            of: .now
+        ) ?? .now
+    }
+
+    private static func minutesSinceMidnight(_ date: Date) -> Int {
+        let components = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (components.hour ?? 0) * 60 + (components.minute ?? 0)
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -192,6 +206,56 @@ private struct SettingsView: View {
                             Text(gender.displayName).tag(gender)
                         }
                     }
+                }
+
+                Section("話しかけるタイミング") {
+                    Toggle(
+                        "位置・移動状況に合わせて音声を調整",
+                        isOn: Binding(
+                            get: { assistant.voiceManager.contextSettings.locationAwarenessEnabled },
+                            set: { assistant.voiceManager.setLocationAwarenessEnabled($0) }
+                        )
+                    )
+
+                    Text(assistant.voiceManager.speechEnvironmentDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle(
+                        "公共の場所では音声を控える（手動）",
+                        isOn: $assistant.voiceManager.contextSettings.publicPlaceQuietMode
+                    )
+
+                    Toggle(
+                        "平日の授業時間は音声を停止",
+                        isOn: $assistant.voiceManager.contextSettings.schoolQuietHoursEnabled
+                    )
+
+                    DatePicker(
+                        "授業開始",
+                        selection: Binding(
+                            get: { Self.timeToday(minutes: assistant.voiceManager.contextSettings.schoolQuietStartMinutes) },
+                            set: { assistant.voiceManager.contextSettings.schoolQuietStartMinutes = Self.minutesSinceMidnight($0) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+
+                    DatePicker(
+                        "授業終了",
+                        selection: Binding(
+                            get: { Self.timeToday(minutes: assistant.voiceManager.contextSettings.schoolQuietEndMinutes) },
+                            set: { assistant.voiceManager.contextSettings.schoolQuietEndMinutes = Self.minutesSinceMidnight($0) }
+                        ),
+                        displayedComponents: .hourAndMinute
+                    )
+
+                    Text("初期設定は平日8:30〜16:00です。授業時間に合わせて変更できます。位置情報は端末内で移動速度の判定に使い、移動履歴は保存しません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text("公共施設・駅・車内にいることを位置情報だけで確実に判定することはできません。必要に応じて手動静音を有効にしてください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("接続") {
