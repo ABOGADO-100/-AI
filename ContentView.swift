@@ -233,7 +233,7 @@ struct ContentView: View {
 }
 
 private struct SettingsView: View {
-    @Environment(.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var assistant: AssistantViewModel
 
