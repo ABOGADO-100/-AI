@@ -8,6 +8,18 @@ final class VoiceManager: ObservableObject {
     @Published var selectedGender: VoiceGender = .female
     var speechEnvironmentDescription: String { environmentMonitor.statusDescription }
 
+    var shouldSuppressAllProactivePrompts: Bool {
+        contextSettings.isWithinSchoolQuietHours()
+    }
+
+    var canSpeakNow: Bool {
+        guard isVoiceEnabled else { return false }
+        guard !contextSettings.isWithinSchoolQuietHours() else { return false }
+        guard !contextSettings.publicPlaceQuietMode else { return false }
+        guard !(contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech) else { return false }
+        return true
+    }
+
     let contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
     private let environmentMonitor = SpeechEnvironmentMonitor()
@@ -46,17 +58,7 @@ final class VoiceManager: ObservableObject {
     func speak(_ text: String) {
         guard isVoiceEnabled else { return }
 
-        if contextSettings.isWithinSchoolQuietHours() {
-            stop()
-            return
-        }
-
-        if contextSettings.publicPlaceQuietMode {
-            stop()
-            return
-        }
-
-        if contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech {
+        guard canSpeakNow else {
             stop()
             return
         }
@@ -76,6 +78,7 @@ final class VoiceManager: ObservableObject {
 @MainActor
 private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
+    private var isEnabled = false
     private(set) var latestSpeed: CLLocationSpeed?
     private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
@@ -111,6 +114,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     }
 
     func start() {
+        isEnabled = true
         authorizationStatus = locationManager.authorizationStatus
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
@@ -125,13 +129,14 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     }
 
     func stop() {
+        isEnabled = false
         locationManager.stopUpdatingLocation()
         latestSpeed = nil
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         authorizationStatus = manager.authorizationStatus
-        if authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse {
+        if isEnabled && (authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse) {
             manager.startUpdatingLocation()
         } else {
             manager.stopUpdatingLocation()
