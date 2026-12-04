@@ -281,7 +281,16 @@ private struct SettingsView: View {
                 }
 
                 Section("自発的な会話") {
-                    Toggle("ストラから話しかける", isOn: $assistant.companionPreferences.proactiveConversationEnabled)
+                    Toggle(
+                        "ストラから話しかける",
+                        isOn: Binding(
+                            get: { assistant.companionPreferences.proactiveConversationEnabled },
+                            set: { enabled in
+                                assistant.companionPreferences.proactiveConversationEnabled = enabled
+                                assistant.setAppIsActive(scenePhase == .active)
+                            }
+                        )
+                    )
                     Picker("話しかける間隔", selection: $assistant.companionPreferences.proactiveIntervalMinutes) {
                         Text("15分").tag(15)
                         Text("30分").tag(30)
