@@ -49,14 +49,27 @@ final class AssistantViewModel: ObservableObject {
     private let onlineSearchProvider: OnlineSearchProvider
 
     private let engine: LocalAIEngine
-    private var preferenceObservation: AnyCancellable?
+    private var childObservations = Set<AnyCancellable>()
 
     init(engine: LocalAIEngine? = nil, onlineSearchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider()) {
         self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
         self.onlineSearchProvider = onlineSearchProvider
-        preferenceObservation = companionPreferences.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.objectWillChange.send() }
+        let childPublishers = [
+            companionPreferences.objectWillChange,
+            voiceManager.objectWillChange,
+            voiceManager.contextSettings.objectWillChange,
+            speechInput.objectWillChange,
+            connectivityMonitor.objectWillChange,
+            memoryStore.objectWillChange,
+            administratorAuthenticator.objectWillChange
+        ]
+        for publisher in childPublishers {
+            publisher
+                .receive(on: RunLoop.main)
+                .sink { [weak self] in self?.objectWillChange.send() }
+                .store(in: &childObservations)
+        }
+        companionPreferences.activeMiniGame = nil
         actionRegistry.register(OpenSettingsAction())
         actionRegistry.register(ProtectedExampleAction())
     }
