@@ -229,7 +229,7 @@ final class AssistantViewModel: ObservableObject {
         avatarMood = .curious
         voiceManager.speak(response)
         isProcessing = false
-        avatarMood = .concerned
+        avatarMood = .curious
         avatarState = .idle
     }
 
@@ -244,6 +244,7 @@ final class AssistantViewModel: ObservableObject {
             )
         )
         isProcessing = false
+        avatarMood = .concerned
         avatarState = .idle
     }
 
@@ -258,6 +259,7 @@ final class AssistantViewModel: ObservableObject {
             )
         )
         avatarState = .speaking
+        avatarMood = .curious
         voiceManager.speak(translatedText)
         isProcessing = false
         avatarState = .idle
@@ -274,6 +276,7 @@ final class AssistantViewModel: ObservableObject {
             )
         )
         isProcessing = false
+        avatarMood = .concerned
         avatarState = .idle
     }
 
