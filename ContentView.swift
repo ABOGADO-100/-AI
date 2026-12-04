@@ -74,6 +74,29 @@ struct ContentView: View {
                     .padding()
                 }
 
+                if assistant.canRateLatestResponse {
+                    HStack(spacing: 12) {
+                        Text("この返答は？")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("役に立った") {
+                            assistant.rateLatestResponse(isPositive: true)
+                        }
+                        .font(.caption)
+                        Button("改善が必要") {
+                            assistant.rateLatestResponse(isPositive: false)
+                        }
+                        .font(.caption)
+                        if let feedback = assistant.latestResponseFeedback {
+                            Text(feedback)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 6)
+                }
+
                 Divider()
 
                 HStack(spacing: 8) {
@@ -400,6 +423,8 @@ private struct SettingsView: View {
                         LabeledContent("応答回数", value: "\(assistant.companionPreferences.assistantResponseCount)回")
                         LabeledContent("直近の応答時間", value: "\(assistant.companionPreferences.lastResponseDurationMilliseconds) ms")
                         LabeledContent("最終応答", value: assistant.companionPreferences.lastResponseAt?.formatted(date: .abbreviated, time: .shortened) ?? "記録なし")
+                        LabeledContent("良い評価", value: "\(assistant.companionPreferences.positiveFeedbackCount)件")
+                        LabeledContent("改善評価", value: "\(assistant.companionPreferences.negativeFeedbackCount)件")
                         LabeledContent("ネットワーク", value: assistant.networkStatusText)
                         LabeledContent("音声環境", value: assistant.voiceManager.speechEnvironmentDescription)
                         LabeledContent("公開トレンド更新", value: SocialFeedMonitor.shared.lastUpdatedAt?.formatted(date: .abbreviated, time: .shortened) ?? "未取得")
