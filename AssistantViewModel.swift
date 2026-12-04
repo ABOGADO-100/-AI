@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import Combine
 import Translation
 import UIKit
 
@@ -48,10 +49,14 @@ final class AssistantViewModel: ObservableObject {
     private let onlineSearchProvider: OnlineSearchProvider
 
     private let engine: LocalAIEngine
+    private var preferenceObservation: AnyCancellable?
 
     init(engine: LocalAIEngine? = nil, onlineSearchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider()) {
         self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
         self.onlineSearchProvider = onlineSearchProvider
+        preferenceObservation = companionPreferences.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.objectWillChange.send() }
         actionRegistry.register(OpenSettingsAction())
         actionRegistry.register(ProtectedExampleAction())
     }
