@@ -24,6 +24,19 @@ final class AssistantViewModel: ObservableObject {
     private var isGeneratingProactivePrompt = false
 
     @Published private(set) var avatarMoodDescription = "待機中"
+    @Published private(set) var latestResponseFeedback: String?
+
+    var canRateLatestResponse: Bool {
+        guard let latest = messages.last else { return false }
+        if case .assistant = latest.role { return true }
+        return false
+    }
+
+    func rateLatestResponse(isPositive: Bool) {
+        guard canRateLatestResponse else { return }
+        companionPreferences.recordFeedback(isPositive: isPositive)
+        latestResponseFeedback = isPositive ? "フィードバックを記録しました" : "改善が必要という評価を記録しました"
+    }
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -62,6 +75,7 @@ final class AssistantViewModel: ObservableObject {
 
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
+        latestResponseFeedback = nil
         let gameDirective = updateMiniGameState(for: input)
         let isDailyRecapRequest = isDailyRecapRequestText(input)
         let isDiscoveryRequest = isDiscoveryRequestText(input)
