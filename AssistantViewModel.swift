@@ -97,6 +97,7 @@ final class AssistantViewModel: ObservableObject {
         let gameDirective = updateMiniGameState(for: input)
         let isDailyRecapRequest = isDailyRecapRequestText(input)
         let isDiscoveryRequest = isDiscoveryRequestText(input)
+        let isSelfReviewRequest = isSelfReviewRequestText(input)
 
         // Apply the result from this one foreground voice-input session only.
         // Typed messages retain the existing administrator session behavior.
@@ -202,6 +203,16 @@ final class AssistantViewModel: ObservableObject {
                 contextSections.append("""
                 雑学・興味発見モードです。短く意外性のある話題を1つ選び、押しつけず会話を広げてください。公開トレンド情報を利用する場合は、古い可能性や出典の限界を明示してください。
                 \(trendContext)
+                """)
+            }
+            if isSelfReviewRequest && isAdministrator {
+                contextSections.append("""
+                ストラ自身の改善レビュー依頼です。以下の集計値だけを根拠に、現状の良い点・改善できそうな点を短く整理してください。評価件数が少ない場合は断定せず、必要ならユーザーに具体的な要望を尋ねてください。診断集計だけで会話品質やユーザー満足度を決めつけないでください。ユーザーの許可なく設定を変更したと主張せず、認証方式・プライバシー境界・セキュリティルールを自動変更する提案や実行はしないでください。
+                応答回数: \(companionPreferences.assistantResponseCount)
+                役に立った評価: \(companionPreferences.positiveFeedbackCount)
+                改善が必要な評価: \(companionPreferences.negativeFeedbackCount)
+                直近応答時間: \(companionPreferences.lastResponseDurationMilliseconds) ms
+                音声環境: \(voiceManager.speechEnvironmentDescription)
                 """)
             }
 
@@ -466,6 +477,10 @@ final class AssistantViewModel: ObservableObject {
 
     private func isDailyRecapRequestText(_ input: String) -> Bool {
         ["今日のまとめ", "今日を振り返", "今日の振り返り", "一日のまとめ"].contains { input.contains($0) }
+    }
+
+    private func isSelfReviewRequestText(_ input: String) -> Bool {
+        ["自己診断", "改善レポート", "ストラの改善", "自分を振り返って"].contains { input.contains($0) }
     }
 
     private func isDiscoveryRequestText(_ input: String) -> Bool {
