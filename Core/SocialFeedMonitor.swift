@@ -87,7 +87,7 @@ final class SocialFeedMonitor: ObservableObject {
 
         return latestItems.prefix(10).enumerated().map { index, item in
             let source = item.url?.absoluteString ?? "情報源URLなし"
-            return "(index + 1). (item.title)\n(item.snippet)\n情報源: (source)"
+            return "\(index + 1). \(item.title)\n\(item.snippet)\n情報源: \(source)"
         }.joined(separator: "\n\n")
     }
 
@@ -143,7 +143,7 @@ final class SocialFeedMonitor: ObservableObject {
         var seen = Set<String>()
 
         return items.filter { item in
-            let key = item.url?.absoluteString ?? "(item.title)|(item.snippet)"
+            let key = item.url?.absoluteString ?? "\(item.title)|\(item.snippet)"
 
             guard !seen.contains(key) else {
                 return false
