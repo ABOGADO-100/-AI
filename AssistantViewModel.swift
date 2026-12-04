@@ -263,8 +263,12 @@ final class AssistantViewModel: ObservableObject {
     func stopSpeechInput() {
         let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         speechInput.stopListening()
-        inputText = transcript
-        hasPendingSpeechSpeakerResult = true
+        if !transcript.isEmpty {
+            inputText = transcript
+            hasPendingSpeechSpeakerResult = true
+        } else {
+            hasPendingSpeechSpeakerResult = false
+        }
         currentSpeakerRecognition = nil
         speakerStatusMessage = speechInput.speakerRecognitionStatus
         avatarState = .idle
