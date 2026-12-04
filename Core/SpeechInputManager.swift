@@ -81,8 +81,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
                 )
             }
 
+            let sampleRate = recordingFormat.sampleRate
             let collector = VoiceWindowCollector(
-                windowSize: max(16_000, Int(recordingFormat.sampleRate * speakerWindowDuration))
+                windowSize: max(16_000, Int(sampleRate * speakerWindowDuration))
             )
             speakerWindowCollector = collector
 
@@ -98,7 +99,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
                 for window in windows {
                     Task { @MainActor [weak self, window] in
                         guard let self, self.speakerSessionID == sessionID else { return }
-                        self.recordSpeakerWindow(window, sampleRate: recordingFormat.sampleRate)
+                        self.recordSpeakerWindow(window, sampleRate: sampleRate)
                     }
                 }
             }
@@ -137,8 +138,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
         // for recognition so short or mixed speech is treated conservatively.
         speakerWindowCollector?.clear()
         speakerWindowCollector = nil
-        speakerWindowHandler = nil
 
+        // Keep the handler until the next session starts so already queued
+        // complete windows can finish their local classification.
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         updateSpeakerRecognitionSummary()
     }
