@@ -122,7 +122,19 @@ final class MemoryStore: ObservableObject {
     func mediumTermContext(limit: Int = 12) -> String {
         pruneMediumTerm()
         return rankedMemories(from: mediumTermMemories, limit: limit)
-            .map { "- [中期] ($0.text)" }
+            .map { "- [中期] \($0.text)" }
+            .joined(separator: "\n")
+    }
+
+    func dailyMediumTermContext(now: Date = .now, calendar: Calendar = .current) -> String {
+        pruneMediumTerm()
+        let start = calendar.startOfDay(for: now)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return "" }
+
+        return mediumTermMemories
+            .filter { $0.createdAt >= start && $0.createdAt < end }
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { "- [\($0.createdAt.formatted(date: .omitted, time: .shortened))] \($0.text)" }
             .joined(separator: "\n")
     }
 
@@ -135,13 +147,13 @@ final class MemoryStore: ObservableObject {
 
     func context(limit: Int = 12) -> String {
         rankedMemories(limit: limit)
-            .map { "- [($0.kind.rawValue)] ($0.text)" }
+            .map { "- [\($0.kind.rawValue)] \($0.text)" }
             .joined(separator: "\n")
     }
 
     func humorContext(limit: Int = 16) -> String {
         rankedMemories(limit: limit, kinds: [.humor])
-            .map { "- ($0.text)" }
+            .map { "- \($0.text)" }
             .joined(separator: "\n")
     }
 
