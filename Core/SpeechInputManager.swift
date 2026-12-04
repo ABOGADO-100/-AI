@@ -164,6 +164,29 @@ final class SpeechInputManager: NSObject, ObservableObject {
             return
         }
 
+        var detectedParticipantNames: [String] = []
+        for result in speakerWindowResults {
+            let name: String?
+            switch result {
+            case .administrator:
+                name = "管理者"
+            case .knownPerson(let person):
+                name = "\(person.displayName)（\(person.relationship.displayName)）"
+            case .unknown, .ambiguous:
+                name = nil
+            }
+
+            if let name, !detectedParticipantNames.contains(name) {
+                detectedParticipantNames.append(name)
+            }
+        }
+
+        if detectedParticipantNames.count > 1 {
+            sessionSpeakerRecognition = .ambiguous
+            speakerRecognitionStatus = "複数の登録者の声を検出しました（\(detectedParticipantNames.joined(separator: "・")））。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
+            return
+        }
+
         if speakerWindowResults.allSatisfy({ $0 == .unknown }) {
             sessionSpeakerRecognition = .unknown
             speakerRecognitionStatus = "登録済みの声とは一致しません。第三者として扱います。"
