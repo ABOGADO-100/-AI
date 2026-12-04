@@ -17,11 +17,7 @@ struct ContentView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if assistant.companionPreferences.avatarEnabled {
-                    AnimatedAvatarCharacterView(state: assistant.avatarState)
-                    Text(assistant.avatarMoodDescription)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.bottom, 4)
+                    AnimatedAvatarCharacterView(state: assistant.avatarState, mood: assistant.avatarMood)
                 }
 
                 HStack(spacing: 6) {
@@ -238,6 +234,7 @@ struct ContentView: View {
 
 private struct SettingsView: View {
     @Environment(.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var assistant: AssistantViewModel
 
     private static func timeToday(minutes: Int) -> Date {
