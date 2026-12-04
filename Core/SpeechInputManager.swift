@@ -182,8 +182,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
         }
 
         if detectedParticipantNames.count > 1 {
+            let participantList = detectedParticipantNames.joined(separator: "・")
             sessionSpeakerRecognition = .ambiguous
-            speakerRecognitionStatus = "複数の登録者の声を検出しました（\(detectedParticipantNames.joined(separator: "・")））。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
+            speakerRecognitionStatus = "複数の登録者の声を検出しました（\(participantList)）。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
             return
         }
 
