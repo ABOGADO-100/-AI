@@ -147,7 +147,8 @@ final class AssistantViewModel: ObservableObject {
             }
 
             let memoryContext = isAdministrator ? memoryStore.context() : ""
-            let mediumTermContext = isAdministrator ? memoryStore.mediumTermContext() : ""
+            let mediumTermContext = isAdministrator && !isDailyRecapRequest ? memoryStore.mediumTermContext() : ""
+            let dailyMemoryContext = isAdministrator && isDailyRecapRequest ? memoryStore.dailyMediumTermContext() : ""
             let humorContext = isAdministrator ? memoryStore.humorContext() : ""
             let privacyInstructions = STLASecurityPolicy.privacyInstructions(
                 isAdministrator: isAdministrator,
@@ -176,8 +177,10 @@ final class AssistantViewModel: ObservableObject {
             if isDailyRecapRequest && companionPreferences.dailyRecapEnabled && isAdministrator {
                 let trendContext = SocialFeedMonitor.shared.context()
                 contextSections.append("""
-                今日の振り返り依頼です。中期記憶に保存された今日近辺の会話・出来事を材料に、分かる範囲だけを簡潔に整理してください。記憶にない出来事や予定を作り上げないでください。話題、進んだこと、未完了のこと、明日への小さな提案を分け、記憶がない項目は「記録なし」としてください。
-                最近取得した公開トレンド情報（参考情報。ユーザーの個人情報ではありません）:
+                今日の振り返り依頼です。今日の日付は \(Date.now.formatted(date: .long, time: .omitted)) です。次の「今日の日付が付いた記憶」に記録された内容だけを今日の出来事として扱ってください。過去14日間の他の日の記憶や、トレンド情報を今日の出来事に混ぜないでください。記憶にない出来事や予定を作り上げず、記録がなければ「今日の会話記録はありません」と明記してください。話題、進んだこと、未完了のこと、明日への小さな提案を分けてください。
+                今日の日付が付いた記憶:
+                \(dailyMemoryContext.isEmpty ? "今日の記憶はありません。" : dailyMemoryContext)
+                最近取得した公開トレンド情報（今日の出来事とは分けた参考情報）:
                 \(trendContext.isEmpty ? "現在利用できるトレンド情報はありません。" : trendContext)
                 """)
             }
