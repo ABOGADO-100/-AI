@@ -185,7 +185,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
         case .administrator:
             speakerRecognitionStatus = "複数区間で管理者の声と一致する候補を確認しました。"
         case .knownPerson(let person):
-            speakerRecognitionStatus = "(person.displayName)さん（(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
+            speakerRecognitionStatus = "\(person.displayName)さん（\(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
         case .unknown, .ambiguous:
             speakerRecognitionStatus = "第三者として扱います。"
         }
