@@ -2,6 +2,7 @@ import SwiftUI
 
 struct AnimatedAvatarCharacterView: View {
     let state: AvatarState
+    let mood: AvatarMood
 
     @State private var blink = false
     @State private var mouthPhase = 0
@@ -42,8 +43,9 @@ struct AnimatedAvatarCharacterView: View {
             .scaleEffect(state == .idle ? 1.0 : 1.015)
             .offset(y: sin(idlePhase) * 1.5)
             .animation(.easeInOut(duration: 0.25), value: state)
+            .animation(.easeInOut(duration: 0.25), value: mood)
 
-            Text(state.displayName)
+            Text("\(state.displayName) ・ \(mood.displayName)")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -65,7 +67,7 @@ struct AnimatedAvatarCharacterView: View {
     private var eye: some View {
         Capsule()
             .fill(.primary)
-            .frame(width: 9, height: blink ? 2 : 22)
+            .frame(width: 9, height: blink ? 2 : (mood == .focused ? 14 : 22))
             .animation(.easeInOut(duration: 0.08), value: blink)
     }
 
@@ -79,12 +81,34 @@ struct AnimatedAvatarCharacterView: View {
                         height: mouthPhase == 2 ? 18 : 10
                     )
             } else {
-                Capsule()
-                    .fill(.primary.opacity(0.85))
-                    .frame(width: 30, height: 5)
+                switch mood {
+                case .playful:
+                    Capsule()
+                        .fill(.primary.opacity(0.85))
+                        .frame(width: 30, height: 6)
+                        .rotationEffect(.degrees(-8))
+                case .curious:
+                    Circle()
+                        .stroke(.primary.opacity(0.85), lineWidth: 3)
+                        .frame(width: 12, height: 12)
+                case .focused:
+                    Capsule()
+                        .fill(.primary.opacity(0.85))
+                        .frame(width: 22, height: 3)
+                case .concerned:
+                    Capsule()
+                        .fill(.primary.opacity(0.85))
+                        .frame(width: 24, height: 4)
+                        .rotationEffect(.degrees(6))
+                case .calm:
+                    Capsule()
+                        .fill(.primary.opacity(0.85))
+                        .frame(width: 30, height: 5)
+                }
             }
         }
         .animation(.easeInOut(duration: 0.12), value: mouthPhase)
+        .animation(.easeInOut(duration: 0.2), value: mood)
     }
 }
 
