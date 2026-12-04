@@ -98,7 +98,7 @@ final class MemoryStore: ObservableObject {
 
     func addMediumTerm(_ text: String, kind: MemoryKind = .general) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
+        guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return }
 
         let normalized = value.lowercased()
         if let index = mediumTermMemories.firstIndex(where: { $0.text.lowercased() == normalized }) {
@@ -213,7 +213,8 @@ final class MemoryStore: ObservableObject {
               let decoded = try? JSONDecoder().decode([Memory].self, from: data) else {
             return
         }
-        mediumTermMemories = decoded
+        mediumTermMemories = decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+        if mediumTermMemories.count != decoded.count { saveMediumTerm() }
     }
 
     private func pruneMediumTerm() {
@@ -234,7 +235,8 @@ final class MemoryStore: ObservableObject {
         guard let data = try? Data(contentsOf: fileURL) else { return }
 
         if let decoded = try? JSONDecoder().decode([Memory].self, from: data) {
-            memories = decoded
+            memories = decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+            if memories.count != decoded.count { save() }
             return
         }
 
@@ -246,9 +248,9 @@ final class MemoryStore: ObservableObject {
         }
 
         if let legacy = try? JSONDecoder().decode([LegacyMemory].self, from: data) {
-            memories = legacy.map {
-                Memory(id: $0.id, text: $0.text, createdAt: $0.createdAt)
-            }
+            memories = legacy
+                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                .map { Memory(id: $0.id, text: $0.text, createdAt: $0.createdAt) }
             save()
         }
     }
