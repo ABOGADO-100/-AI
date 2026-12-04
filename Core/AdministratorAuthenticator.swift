@@ -119,6 +119,19 @@ final class AdministratorAuthenticator: ObservableObject {
         }
     }
 
+    func applySpeakerRecognition(_ result: SpeakerRecognition) {
+        switch result {
+        case .administrator:
+            // Matching the administrator's voice in a normal conversation does
+            // not create or extend an administrator authentication session.
+            if !isAuthenticated {
+                clearAdministratorSession()
+            }
+        case .knownPerson(_), .unknown, .ambiguous:
+            clearAdministratorSession()
+        }
+    }
+
     func removeVoiceEnrollment() {
         guard isAuthenticated else {
             errorMessage = "先に管理者認証を行ってください。"
