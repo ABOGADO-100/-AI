@@ -17,13 +17,13 @@ enum KnownPersonRelationship: String, CaseIterable, Codable, Identifiable {
     }
 }
 
-struct KnownPersonSummary: Identifiable, Equatable {
+struct KnownPersonSummary: Identifiable, Equatable, Sendable {
     let id: UUID
     let displayName: String
     let relationship: KnownPersonRelationship
 }
 
-enum SpeakerRecognition: Equatable {
+enum SpeakerRecognition: Equatable, Sendable {
     case administrator
     case knownPerson(KnownPersonSummary)
     case unknown
@@ -250,6 +250,30 @@ final class VoiceIdentityManager: ObservableObject {
         defer { isIdentifyingSpeaker = false }
 
         let current = try await captureVoiceProfile()
+        return matchFeatureVector(current)
+    }
+
+    /// Classifies one short audio window already captured by the foreground
+    /// speech-input session. It never starts another microphone session.
+    func identifySpeaker(in samples: [Float], sampleRate: Double) -> SpeakerRecognition {
+        guard sampleRate > 0,
+              samples.count >= Int(sampleRate * 1.2),
+              isEnrolled || !loadKnownPersonProfiles().isEmpty else {
+            return .unknown
+        }
+
+        let meanSquare = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+        let rms = sqrt(meanSquare)
+        guard rms >= 0.006 else {
+            return .unknown
+        }
+
+        let vector = makeFeatureVector(from: samples, sampleRate: sampleRate)
+        guard !vector.isEmpty else { return .unknown }
+        return matchFeatureVector(vector)
+    }
+
+    private func matchFeatureVector(_ current: [Float]) -> SpeakerRecognition {
         var candidates: [(score: Float, recognition: SpeakerRecognition)] = []
 
         if let administratorProfile = loadProfile() {
@@ -259,7 +283,7 @@ final class VoiceIdentityManager: ObservableObject {
             ))
         }
 
-        for profile in knownProfiles {
+        for profile in loadKnownPersonProfiles() {
             candidates.append((
                 cosineSimilarity(profile.featureVector, current),
                 .knownPerson(profile.summary)
@@ -452,7 +476,9 @@ final class VoiceIdentityManager: ObservableObject {
 
             let centroid = spectralCentroid(frame: frame, sampleRate: sampleRate)
             let rolloff = spectralRolloff(frame: frame, sampleRate: sampleRate)
-            let pitch = estimatedPitch(frame: frame, sampleRate: sampleRate)
+            // Pitch estimation is downsampled to reduce foreground CPU cost.
+            let pitchFrame = stride(from: 0, to: frame.count, by: 4).map { frame[$0] }
+            let pitch = estimatedPitch(frame: pitchFrame, sampleRate: sampleRate / 4)
 
             frameFeatures.append([
                 rms,
