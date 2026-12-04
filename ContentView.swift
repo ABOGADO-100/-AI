@@ -32,6 +32,13 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                         .padding(.bottom, 4)
+                } else if !assistant.speechInput.transcript.isEmpty {
+                    Text(assistant.speechInput.speakerRecognitionStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
                 } else if let speakerStatus = assistant.speakerStatusMessage {
                     Text(speakerStatus)
                         .font(.caption)
