@@ -96,6 +96,12 @@ final class CompanionPreferences: ObservableObject {
         lastResponseAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
         positiveFeedbackCount = defaults.object(forKey: Keys.positiveFeedbackCount) as? Int ?? 0
         negativeFeedbackCount = defaults.object(forKey: Keys.negativeFeedbackCount) as? Int ?? 0
+
+        if eveningReminderEnabled {
+            Task { @MainActor [weak self] in
+                await self?.scheduleEveningReminder()
+            }
+        }
     }
 
     func isProactivePromptDue(now: Date = .now) -> Bool {
