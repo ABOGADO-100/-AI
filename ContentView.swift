@@ -3,6 +3,7 @@ import Translation
 
 struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantViewModel
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
     @State private var showingAdmin = false
     @State private var showingTranslation = false
@@ -15,7 +16,13 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                AnimatedAvatarCharacterView(state: assistant.avatarState)
+                if assistant.companionPreferences.avatarEnabled {
+                    AnimatedAvatarCharacterView(state: assistant.avatarState)
+                    Text(assistant.avatarMoodDescription)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 4)
+                }
 
                 HStack(spacing: 6) {
                     Image(systemName: assistant.connectivityMonitor.status.systemImage)
@@ -174,6 +181,15 @@ struct ContentView: View {
                     assistant.failConversationTranslation(error)
                 }
             }
+            .onAppear {
+                assistant.setAppIsActive(scenePhase == .active)
+            }
+            .onDisappear {
+                assistant.setAppIsActive(false)
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                assistant.setAppIsActive(newPhase == .active)
+            }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
             }
@@ -209,6 +225,52 @@ private struct SettingsView: View {
                     )
 
                     Text("オフにすると、STLAは通常の内部処理や成功した操作結果を会話へ逐一表示せず、自然な相棒として応答します。失敗や権限不足など、対応が必要な情報は表示します。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle("フレネミー調の軽いツッコミ", isOn: $assistant.companionPreferences.freenemyModeEnabled)
+                    Text("軽い皮肉や会話の流れに合ったツッコミを使います。深刻な相談では冗談を止め、人格・容姿・身体・属性を攻撃する表現は使いません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("2Dアバター") {
+                    Toggle("2Dアバターを表示", isOn: $assistant.companionPreferences.avatarEnabled)
+                    Text("オフにすると、メイン画面の2Dキャラクターだけを非表示にします。音声・会話・その他の機能はそのまま使えます。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("自発的な会話") {
+                    Toggle("ストラから話しかける", isOn: $assistant.companionPreferences.proactiveConversationEnabled)
+                    Picker("話しかける間隔", selection: $assistant.companionPreferences.proactiveIntervalMinutes) {
+                        Text("15分").tag(15)
+                        Text("30分").tag(30)
+                        Text("45分").tag(45)
+                        Text("1時間").tag(60)
+                        Text("1時間30分").tag(90)
+                        Text("2時間").tag(120)
+                    }
+                    .disabled(!assistant.companionPreferences.proactiveConversationEnabled)
+                    Text("アプリを開いている間に、会話のきっかけや雑学などを自発的に提案します。初期設定は30分間隔です。平日の授業時間中は自発的な声かけ自体を停止します。移動中や手動静音中は音声を出さず、iOSがアプリを停止している間は動作しません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle("毎日19:00に静かな振り返り通知", isOn: $assistant.companionPreferences.eveningReminderEnabled)
+                    Text(assistant.companionPreferences.notificationStatusMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("日々の楽しみ") {
+                    Toggle("今日の振り返り機能", isOn: $assistant.companionPreferences.dailyRecapEnabled)
+                    Text("「今日のまとめ」と話しかけると、管理者認証中の中期記憶と取得済みの公開トレンドを使って振り返ります。記録にない予定や出来事は作りません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("ミニゲーム: しりとり、クイズ、なぞなぞ、安全な推理ゲームに対応。例：「しりとりしよう」「クイズ開始」。終了するときは「ゲーム終了」と話しかけてください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text("「暇」「雑学」「ストラの興味」などで、雑学や話題の提案も頼めます。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -313,6 +375,24 @@ private struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     Button("長期記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
+                    }
+                }
+
+                Section("開発者モード") {
+                    Toggle("診断情報を表示", isOn: $assistant.companionPreferences.developerModeEnabled)
+                    if assistant.companionPreferences.developerModeEnabled {
+                        LabeledContent("応答回数", value: "\(assistant.companionPreferences.assistantResponseCount)回")
+                        LabeledContent("直近の応答時間", value: "\(assistant.companionPreferences.lastResponseDurationMilliseconds) ms")
+                        LabeledContent("最終応答", value: assistant.companionPreferences.lastResponseAt?.formatted(date: .abbreviated, time: .shortened) ?? "記録なし")
+                        LabeledContent("ネットワーク", value: assistant.networkStatusText)
+                        LabeledContent("音声環境", value: assistant.voiceManager.speechEnvironmentDescription)
+                        LabeledContent("公開トレンド更新", value: SocialFeedMonitor.shared.lastUpdatedAt?.formatted(date: .abbreviated, time: .shortened) ?? "未取得")
+                        Text("会話本文・音声・位置履歴は診断ログに保存しません。表示するのは件数・処理時間・状態などの概要だけです。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("診断カウンターをリセット", role: .destructive) {
+                            assistant.companionPreferences.resetDiagnostics()
+                        }
                     }
                 }
             }
