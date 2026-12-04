@@ -183,16 +183,32 @@ struct ContentView: View {
             }
             .onAppear {
                 assistant.setAppIsActive(scenePhase == .active)
+                consumeShortcutPromptIfPresent()
             }
             .onDisappear {
                 assistant.setAppIsActive(false)
             }
             .onChange(of: scenePhase) { _, newPhase in
                 assistant.setAppIsActive(newPhase == .active)
+                if newPhase == .active {
+                    consumeShortcutPromptIfPresent()
+                }
             }
             .task {
                 _ = await assistant.speechInput.requestPermissions()
             }
+        }
+    }
+
+    private func consumeShortcutPromptIfPresent() {
+        let key = "stla.pendingShortcutPrompt"
+        guard let prompt = UserDefaults.standard.string(forKey: key), !prompt.isEmpty else { return }
+        UserDefaults.standard.removeObject(forKey: key)
+
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            assistant.inputText = prompt
+            assistant.send()
         }
     }
 }
