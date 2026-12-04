@@ -3,7 +3,7 @@ import Combine
 import Foundation
 import Security
 
-enum KnownPersonRelationship: String, CaseIterable, Codable, Identifiable {
+enum KnownPersonRelationship: String, CaseIterable, Codable, Identifiable, Sendable {
     case friend
     case family
 
