@@ -57,11 +57,14 @@ final class AssistantViewModel: ObservableObject {
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
 
-        // Speaker recognition applies to this response only. If no fresh
-        // recognition was requested, the safest default is third-party mode.
+        // Apply the result from this one foreground voice-input session only.
+        // Typed messages retain the existing administrator session behavior.
         let recognizedSpeaker = currentSpeakerRecognition
         currentSpeakerRecognition = nil
         speakerStatusMessage = nil
+        if let recognizedSpeaker {
+            administratorAuthenticator.applySpeakerRecognition(recognizedSpeaker)
+        }
 
         if handleSocialMediaCommand(input) {
             return
@@ -237,17 +240,30 @@ final class AssistantViewModel: ObservableObject {
 
     func startSpeechInput() {
         avatarState = .listening
-        speechInput.startListening()
+        currentSpeakerRecognition = nil
+        speakerStatusMessage = nil
+        speechInput.startListening { [weak self] samples, sampleRate in
+            guard let self else { return .unknown }
+            return self.administratorAuthenticator.voiceIdentityManager.identifySpeaker(
+                in: samples,
+                sampleRate: sampleRate
+            )
+        }
+    }
+
+    /// Stops the foreground microphone session and places the recognized text
+    /// in the composer. The user reviews the transcript and sends it manually.
+    func stopSpeechInput() {
+        let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        speechInput.stopListening()
+        inputText = transcript
+        currentSpeakerRecognition = speechInput.sessionSpeakerRecognition ?? .ambiguous
+        speakerStatusMessage = speechInput.speakerRecognitionStatus
+        avatarState = .idle
     }
 
     func useSpeechTranscript() {
-        let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !transcript.isEmpty else { return }
-
-        inputText = transcript
-        speechInput.stopListening()
-        avatarState = .idle
-        send()
+        stopSpeechInput()
     }
 
     func execute(_ action: any STLAAction) async {
