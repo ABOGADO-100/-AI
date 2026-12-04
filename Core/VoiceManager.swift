@@ -31,7 +31,7 @@ final class VoiceManager: ObservableObject {
         selectedGender = contextSettings.gender
         settingsObservation = contextSettings.objectWillChange
             .receive(on: RunLoop.main)
-            .sink { [weak self] in
+            .sink { [weak self] _ in
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.canSpeakNow else { return }
                     self.stop()
