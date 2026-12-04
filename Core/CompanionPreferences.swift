@@ -58,6 +58,8 @@ final class CompanionPreferences: ObservableObject {
     @Published private(set) var assistantResponseCount: Int
     @Published private(set) var lastResponseDurationMilliseconds: Int
     @Published private(set) var lastResponseAt: Date?
+    @Published private(set) var positiveFeedbackCount: Int
+    @Published private(set) var negativeFeedbackCount: Int
 
     var activeMiniGame: String? {
         get {
@@ -92,6 +94,8 @@ final class CompanionPreferences: ObservableObject {
         lastResponseDurationMilliseconds = defaults.object(forKey: Keys.lastResponseDuration) as? Int ?? 0
         let timestamp = defaults.double(forKey: Keys.lastResponseAt)
         lastResponseAt = timestamp > 0 ? Date(timeIntervalSince1970: timestamp) : nil
+        positiveFeedbackCount = defaults.object(forKey: Keys.positiveFeedbackCount) as? Int ?? 0
+        negativeFeedbackCount = defaults.object(forKey: Keys.negativeFeedbackCount) as? Int ?? 0
     }
 
     func isProactivePromptDue(now: Date = .now) -> Bool {
@@ -113,6 +117,16 @@ final class CompanionPreferences: ObservableObject {
         defaults.set(lastResponseAt?.timeIntervalSince1970 ?? 0, forKey: Keys.lastResponseAt)
     }
 
+    func recordFeedback(isPositive: Bool) {
+        if isPositive {
+            positiveFeedbackCount += 1
+            defaults.set(positiveFeedbackCount, forKey: Keys.positiveFeedbackCount)
+        } else {
+            negativeFeedbackCount += 1
+            defaults.set(negativeFeedbackCount, forKey: Keys.negativeFeedbackCount)
+        }
+    }
+
     func resetDiagnostics() {
         assistantResponseCount = 0
         lastResponseDurationMilliseconds = 0
@@ -120,6 +134,10 @@ final class CompanionPreferences: ObservableObject {
         defaults.set(0, forKey: Keys.responseCount)
         defaults.set(0, forKey: Keys.lastResponseDuration)
         defaults.set(0, forKey: Keys.lastResponseAt)
+        positiveFeedbackCount = 0
+        negativeFeedbackCount = 0
+        defaults.set(0, forKey: Keys.positiveFeedbackCount)
+        defaults.set(0, forKey: Keys.negativeFeedbackCount)
     }
 
     func requestEveningReminder() {
@@ -187,5 +205,7 @@ final class CompanionPreferences: ObservableObject {
         static let responseCount = "stla.assistantResponseCount"
         static let lastResponseDuration = "stla.lastResponseDurationMilliseconds"
         static let lastResponseAt = "stla.lastResponseAt"
+        static let positiveFeedbackCount = "stla.positiveFeedbackCount"
+        static let negativeFeedbackCount = "stla.negativeFeedbackCount"
     }
 }
