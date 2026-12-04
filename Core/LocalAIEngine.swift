@@ -217,11 +217,22 @@ final class DemoLocalAIEngine: LocalAIEngine {
     }
 
     private func normalizedKana(_ value: String) -> String {
-        let smallKana: [String: String] = [
+        let smallKana: [Character: Character] = [
             "ゃ": "や", "ゅ": "ゆ", "ょ": "よ", "ぁ": "あ", "ぃ": "い",
             "ぅ": "う", "ぇ": "え", "ぉ": "お", "っ": "つ", "ゎ": "わ"
         ]
-        return smallKana[value] ?? value
+
+        var hiragana = ""
+        for scalar in value.unicodeScalars {
+            if (0x30A1...0x30F6).contains(scalar.value),
+               let mapped = UnicodeScalar(scalar.value - 0x60) {
+                hiragana.unicodeScalars.append(mapped)
+            } else {
+                hiragana.unicodeScalars.append(scalar)
+            }
+        }
+
+        return String(hiragana.map { smallKana[$0] ?? $0 })
     }
 
     private func dailyRecap(from prompt: String) -> String {
