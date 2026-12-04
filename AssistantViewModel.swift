@@ -24,7 +24,7 @@ final class AssistantViewModel: ObservableObject {
     private var isAppInForeground = false
     private var isGeneratingProactivePrompt = false
 
-    @Published private(set) var avatarMoodDescription = "待機中"
+    @Published private(set) var avatarMood: AvatarMood = .calm
     @Published private(set) var latestResponseFeedback: String?
 
     var canRateLatestResponse: Bool {
@@ -134,7 +134,7 @@ final class AssistantViewModel: ObservableObject {
 
         isProcessing = true
         avatarState = .thinking
-        avatarMoodDescription = "考え中"
+        avatarMood = moodForInput(input)
 
         Task {
             let responseStartedAt = Date()
@@ -206,7 +206,7 @@ final class AssistantViewModel: ObservableObject {
             messages.append(AssistantMessage(role: .assistant, text: response))
 
             avatarState = .speaking
-            avatarMoodDescription = companionPreferences.freenemyModeEnabled ? "少し得意げ" : "落ち着き中"
+            avatarMood = isSeriousInput(input) ? .concerned : (companionPreferences.freenemyModeEnabled ? .playful : .calm)
             voiceManager.speak(response)
 
             isProcessing = false
@@ -226,9 +226,10 @@ final class AssistantViewModel: ObservableObject {
         let response = OnlineSearchFormatter.format(query: request.query, results: results)
         messages.append(AssistantMessage(role: .assistant, text: response))
         avatarState = .speaking
-        avatarMoodDescription = "情報を整理中"
+        avatarMood = .curious
         voiceManager.speak(response)
         isProcessing = false
+        avatarMood = .concerned
         avatarState = .idle
     }
 
@@ -305,7 +306,7 @@ final class AssistantViewModel: ObservableObject {
 
     func startSpeechInput() {
         avatarState = .listening
-        avatarMoodDescription = "聞き耳中"
+        avatarMood = .focused
         currentSpeakerRecognition = nil
         speakerStatusMessage = nil
         speechInput.startListening { [weak self] samples, sampleRate in
@@ -331,7 +332,7 @@ final class AssistantViewModel: ObservableObject {
         currentSpeakerRecognition = nil
         speakerStatusMessage = speechInput.speakerRecognitionStatus
         avatarState = .idle
-        avatarMoodDescription = "待機中"
+        avatarMood = .calm
     }
 
     func useSpeechTranscript() {
@@ -430,10 +431,21 @@ final class AssistantViewModel: ObservableObject {
             companionPreferences.recordAssistantResponse(duration: Date().timeIntervalSince(startedAt))
             messages.append(AssistantMessage(role: .assistant, text: response))
             avatarState = .speaking
-            avatarMoodDescription = companionPreferences.freenemyModeEnabled ? "話しかける気分" : "待機中"
+            avatarMood = companionPreferences.freenemyModeEnabled ? .playful : .curious
             voiceManager.speak(response)
             avatarState = .idle
         }
+    }
+
+
+    private func isSeriousInput(_ input: String) -> Bool {
+        ["つらい", "悲しい", "不安", "怖い", "困って", "疲れた", "体調", "痛い", "助けて"].contains {
+            input.localizedCaseInsensitiveContains($0)
+        }
+    }
+
+    private func moodForInput(_ input: String) -> AvatarMood {
+        isSeriousInput(input) ? .concerned : .focused
     }
 
     private func isDailyRecapRequestText(_ input: String) -> Bool {
