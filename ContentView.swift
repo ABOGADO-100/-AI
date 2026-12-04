@@ -25,7 +25,14 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 4)
 
-                if let speakerStatus = assistant.speakerStatusMessage {
+                if assistant.speechInput.isListening {
+                    Text("録音中：会話相手の声を端末内で確認しています。周囲の人が録音対象になる場合は、先に説明と同意を得てください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
+                } else if let speakerStatus = assistant.speakerStatusMessage {
                     Text(speakerStatus)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -71,7 +78,7 @@ struct ContentView: View {
 
                     Button {
                         if assistant.speechInput.isListening {
-                            assistant.useSpeechTranscript()
+                            assistant.stopSpeechInput()
                         } else {
                             assistant.startSpeechInput()
                         }
@@ -95,12 +102,13 @@ struct ContentView: View {
                     .disabled(
                         assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || assistant.isProcessing
+                        || assistant.speechInput.isListening
                     )
                 }
                 .padding()
 
                 if !assistant.speechInput.transcript.isEmpty {
-                    Text("認識中: " + assistant.speechInput.transcript)
+                    Text((assistant.speechInput.isListening ? "認識中: " : "音声入力: ") + assistant.speechInput.transcript)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .padding(.bottom, 8)
