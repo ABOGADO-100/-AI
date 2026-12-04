@@ -466,10 +466,12 @@ private struct AdministratorView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                VoiceAuthenticationAvatarView(
-                    isActive: authenticating,
-                    isAuthenticated: assistant.administratorAuthenticator.isAuthenticated
-                )
+                if assistant.companionPreferences.avatarEnabled {
+                    VoiceAuthenticationAvatarView(
+                        isActive: authenticating,
+                        isAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                    )
+                }
 
                 Text(assistant.administratorAuthenticator.isAuthenticated
                      ? "管理者として認証済み"
