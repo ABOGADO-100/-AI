@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreLocation
 import Foundation
+import Combine
 
 @MainActor
 final class VoiceManager: ObservableObject {
@@ -23,10 +24,23 @@ final class VoiceManager: ObservableObject {
     let contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
     private let environmentMonitor = SpeechEnvironmentMonitor()
+    private var settingsObservation: AnyCancellable?
 
     init() {
         isVoiceEnabled = contextSettings.isEnabled
         selectedGender = contextSettings.gender
+        settingsObservation = contextSettings.objectWillChange
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.canSpeakNow else { return }
+                    self.stop()
+                }
+            }
+        environmentMonitor.onLocationUpdate = { [weak self] in
+            guard let self, !self.canSpeakNow else { return }
+            self.stop()
+        }
     }
 
     func setVoiceEnabled(_ enabled: Bool) {
@@ -79,6 +93,7 @@ final class VoiceManager: ObservableObject {
 private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
     private var isEnabled = false
+    var onLocationUpdate: (() -> Void)?
     private(set) var latestSpeed: CLLocationSpeed?
     private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
@@ -150,6 +165,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
               abs(location.timestamp.timeIntervalSinceNow) < 30 else { return }
 
         latestSpeed = location.speed >= 0 ? location.speed : nil
+        onLocationUpdate?()
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
