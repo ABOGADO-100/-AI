@@ -7,10 +7,19 @@ final class SpeechInputManager: NSObject, ObservableObject {
     @Published var isListening = false
     @Published var transcript = ""
     @Published var errorMessage: String?
+    @Published private(set) var sessionSpeakerRecognition: SpeakerRecognition?
+    @Published private(set) var speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
 
     private let audioEngine = AVAudioEngine()
     private var recognitionTask: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
+    private var speakerWindowHandler: (@MainActor ([Float], Double) -> SpeakerRecognition)?
+    private var speakerWindowCollector: VoiceWindowCollector?
+    private var speakerSessionID: UUID?
+    private var speakerWindowResults: [SpeakerRecognition] = []
+
+    private let speakerWindowDuration: TimeInterval = 2.5
+    private let maximumStoredWindows = 20
 
     override init() {
         super.init()
@@ -33,7 +42,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
         return speechAuthorized && microphoneAuthorized
     }
 
-    func startListening() {
+    func startListening(
+        onSpeakerWindow: @escaping @MainActor ([Float], Double) -> SpeakerRecognition
+    ) {
         guard !isListening else { return }
         guard let recognizer, recognizer.isAvailable else {
             errorMessage = "音声認識を利用できません。"
@@ -44,6 +55,12 @@ final class SpeechInputManager: NSObject, ObservableObject {
         recognitionTask = nil
         transcript = ""
         errorMessage = nil
+        speakerWindowHandler = onSpeakerWindow
+        speakerWindowResults = []
+        sessionSpeakerRecognition = .ambiguous
+        speakerRecognitionStatus = "録音中：声の特徴を端末内で短い区間ごとに確認しています。"
+        let sessionID = UUID()
+        speakerSessionID = sessionID
 
         let audioSession = AVAudioSession.sharedInstance()
 
@@ -56,10 +73,34 @@ final class SpeechInputManager: NSObject, ObservableObject {
 
             let inputNode = audioEngine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)
+            guard recordingFormat.sampleRate > 0 else {
+                throw NSError(
+                    domain: "STLASpeechInput",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "マイクの音声形式を取得できませんでした。"]
+                )
+            }
+
+            let collector = VoiceWindowCollector(
+                windowSize: max(16_000, Int(recordingFormat.sampleRate * speakerWindowDuration))
+            )
+            speakerWindowCollector = collector
 
             inputNode.removeTap(onBus: 0)
-            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
+            inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
                 request.append(buffer)
+
+                guard let channel = buffer.floatChannelData?[0] else { return }
+                let count = Int(buffer.frameLength)
+                let samples = Array(UnsafeBufferPointer(start: channel, count: count))
+                let windows = collector.append(samples)
+
+                for window in windows {
+                    Task { @MainActor [weak self, window] in
+                        guard let self, self.speakerSessionID == sessionID else { return }
+                        self.recordSpeakerWindow(window, sampleRate: recordingFormat.sampleRate)
+                    }
+                }
             }
 
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
@@ -68,6 +109,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
                         self?.transcript = result.bestTranscription.formattedString
                     }
                     if error != nil {
+                        self?.errorMessage = "音声認識が中断されました。"
                         self?.stopListening()
                     }
                 }
@@ -91,6 +133,92 @@ final class SpeechInputManager: NSObject, ObservableObject {
         recognitionTask = nil
         isListening = false
 
+        // Discard any incomplete sample window. Only complete windows are used
+        // for recognition so short or mixed speech is treated conservatively.
+        speakerWindowCollector?.clear()
+        speakerWindowCollector = nil
+        speakerWindowHandler = nil
+
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        updateSpeakerRecognitionSummary()
+    }
+
+    private func recordSpeakerWindow(_ samples: [Float], sampleRate: Double) {
+        guard let speakerWindowHandler else { return }
+        let result = speakerWindowHandler(samples, sampleRate)
+        speakerWindowResults.append(result)
+
+        if speakerWindowResults.count > maximumStoredWindows {
+            speakerWindowResults.removeFirst(speakerWindowResults.count - maximumStoredWindows)
+        }
+
+        updateSpeakerRecognitionSummary()
+    }
+
+    private func updateSpeakerRecognitionSummary() {
+        guard !speakerWindowResults.isEmpty else {
+            sessionSpeakerRecognition = .ambiguous
+            speakerRecognitionStatus = "十分な音声区間を取得できませんでした。第三者として扱います。"
+            return
+        }
+
+        if speakerWindowResults.allSatisfy({ $0 == .unknown }) {
+            sessionSpeakerRecognition = .unknown
+            speakerRecognitionStatus = "登録済みの声とは一致しません。第三者として扱います。"
+            return
+        }
+
+        guard speakerWindowResults.count >= 2,
+              let first = speakerWindowResults.first,
+              first != .unknown,
+              first != .ambiguous,
+              speakerWindowResults.allSatisfy({ $0 == first }) else {
+            sessionSpeakerRecognition = .ambiguous
+            speakerRecognitionStatus = "声が混在しているか、判定が安定していません。第三者として扱います。"
+            return
+        }
+
+        sessionSpeakerRecognition = first
+        switch first {
+        case .administrator:
+            speakerRecognitionStatus = "複数区間で管理者の声と一致する候補を確認しました。"
+        case .knownPerson(let person):
+            speakerRecognitionStatus = "(person.displayName)さん（(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
+        case .unknown, .ambiguous:
+            speakerRecognitionStatus = "第三者として扱います。"
+        }
+    }
+}
+
+/// A bounded in-memory accumulator for short audio windows.
+/// It is cleared when the user stops speech input and is never persisted.
+private final class VoiceWindowCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pendingSamples: [Float] = []
+    private let windowSize: Int
+
+    init(windowSize: Int) {
+        self.windowSize = windowSize
+    }
+
+    func append(_ samples: [Float]) -> [[Float]] {
+        lock.lock()
+        defer { lock.unlock() }
+
+        pendingSamples.append(contentsOf: samples)
+        var windows: [[Float]] = []
+
+        while pendingSamples.count >= windowSize {
+            windows.append(Array(pendingSamples.prefix(windowSize)))
+            pendingSamples.removeFirst(windowSize)
+        }
+
+        return windows
+    }
+
+    func clear() {
+        lock.lock()
+        pendingSamples.removeAll(keepingCapacity: false)
+        lock.unlock()
     }
 }
