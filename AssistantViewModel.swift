@@ -19,6 +19,11 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var currentSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerStatusMessage: String?
     private var hasPendingSpeechSpeakerResult = false
+    private var foregroundTimer: Timer?
+    private var isAppInForeground = false
+    private var isGeneratingProactivePrompt = false
+
+    @Published private(set) var avatarMoodDescription = "待機中"
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -57,6 +62,9 @@ final class AssistantViewModel: ObservableObject {
 
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
+        let gameDirective = updateMiniGameState(for: input)
+        let isDailyRecapRequest = isDailyRecapRequestText(input)
+        let isDiscoveryRequest = isDiscoveryRequestText(input)
 
         // Apply the result from this one foreground voice-input session only.
         // Typed messages retain the existing administrator session behavior.
@@ -107,8 +115,10 @@ final class AssistantViewModel: ObservableObject {
 
         isProcessing = true
         avatarState = .thinking
+        avatarMoodDescription = "考え中"
 
         Task {
+            let responseStartedAt = Date()
             let isAdministrator = administratorAuthenticator.isAuthenticated
             let knownPerson: KnownPersonSummary?
             if !isAdministrator, case let .knownPerson(person)? = recognizedSpeaker {
@@ -136,6 +146,29 @@ final class AssistantViewModel: ObservableObject {
             if !humorContext.isEmpty {
                 contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\(humorContext)")
             }
+            if companionPreferences.freenemyModeEnabled {
+                contextSections.append("""
+                会話スタイル: 親しみやすく、軽い皮肉や切れ味のあるツッコミを自然に使う「フレネミー寄りの相棒」。相手が冗談を楽しめる文脈では、先延ばしや軽い矛盾を短くいじってよい。相手の人格、容姿、身体的特徴、病気、障害、属性、家庭事情を侮辱・嘲笑しない。深刻な悩み、体調、安全に関する相談ではからかいを止め、真剣で思いやりのある対応を最優先する。冗談は相手ではなく状況や自分自身にも向け、同じネタを連発しない。
+                """)
+            }
+            if let gameDirective {
+                contextSections.append("ミニゲーム状態:\n\(gameDirective)")
+            }
+            if isDailyRecapRequest && companionPreferences.dailyRecapEnabled && isAdministrator {
+                let trendContext = SocialFeedMonitor.shared.context()
+                contextSections.append("""
+                今日の振り返り依頼です。中期記憶に保存された今日近辺の会話・出来事を材料に、分かる範囲だけを簡潔に整理してください。記憶にない出来事や予定を作り上げないでください。話題、進んだこと、未完了のこと、明日への小さな提案を分け、記憶がない項目は「記録なし」としてください。
+                最近取得した公開トレンド情報（参考情報。ユーザーの個人情報ではありません）:
+                \(trendContext.isEmpty ? "現在利用できるトレンド情報はありません。" : trendContext)
+                """)
+            }
+            if isDiscoveryRequest {
+                let trendContext = isAdministrator ? SocialFeedMonitor.shared.context() : ""
+                contextSections.append("""
+                雑学・興味発見モードです。短く意外性のある話題を1つ選び、押しつけず会話を広げてください。公開トレンド情報を利用する場合は、古い可能性や出典の限界を明示してください。
+                \(trendContext)
+                """)
+            }
 
             if contextSections.isEmpty {
                 prompt = input
@@ -144,12 +177,14 @@ final class AssistantViewModel: ObservableObject {
             }
 
             let generatedResponse = await engine.generateResponse(for: prompt)
+            companionPreferences.recordAssistantResponse(duration: Date().timeIntervalSince(responseStartedAt))
             let response = isAdministrator
                 ? generatedResponse
                 : STLASecurityPolicy.redactThirdPartyResponse(generatedResponse)
             messages.append(AssistantMessage(role: .assistant, text: response))
 
             avatarState = .speaking
+            avatarMoodDescription = companionPreferences.freenemyModeEnabled ? "少し得意げ" : "落ち着き中"
             voiceManager.speak(response)
 
             isProcessing = false
@@ -169,6 +204,7 @@ final class AssistantViewModel: ObservableObject {
         let response = OnlineSearchFormatter.format(query: request.query, results: results)
         messages.append(AssistantMessage(role: .assistant, text: response))
         avatarState = .speaking
+        avatarMoodDescription = "情報を整理中"
         voiceManager.speak(response)
         isProcessing = false
         avatarState = .idle
@@ -247,6 +283,7 @@ final class AssistantViewModel: ObservableObject {
 
     func startSpeechInput() {
         avatarState = .listening
+        avatarMoodDescription = "聞き耳中"
         currentSpeakerRecognition = nil
         speakerStatusMessage = nil
         speechInput.startListening { [weak self] samples, sampleRate in
@@ -272,6 +309,7 @@ final class AssistantViewModel: ObservableObject {
         currentSpeakerRecognition = nil
         speakerStatusMessage = speechInput.speakerRecognitionStatus
         avatarState = .idle
+        avatarMoodDescription = "待機中"
     }
 
     func useSpeechTranscript() {
@@ -304,6 +342,127 @@ final class AssistantViewModel: ObservableObject {
                     text: error.localizedDescription
                 )
             )
+        }
+    }
+
+
+    /// Runs proactive check-ins only while the app is visibly active.
+    /// iOS may suspend the app in the background, so this is intentionally not an always-on service.
+    func setAppIsActive(_ active: Bool) {
+        isAppInForeground = active
+        foregroundTimer?.invalidate()
+        foregroundTimer = nil
+
+        guard active, companionPreferences.proactiveConversationEnabled else { return }
+
+        if companionPreferences.lastProactivePromptAt == nil {
+            companionPreferences.recordProactivePrompt()
+        }
+
+        foregroundTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkForProactiveConversation()
+            }
+        }
+    }
+
+    private func checkForProactiveConversation() {
+        guard isAppInForeground,
+              companionPreferences.proactiveConversationEnabled,
+              !isProcessing,
+              !speechInput.isListening,
+              !isGeneratingProactivePrompt,
+              !voiceManager.shouldSuppressAllProactivePrompts,
+              companionPreferences.isProactivePromptDue() else { return }
+
+        isGeneratingProactivePrompt = true
+        companionPreferences.recordProactivePrompt()
+
+        let isAdministrator = administratorAuthenticator.isAuthenticated
+        let recentContext = isAdministrator ? memoryStore.mediumTermContext() : ""
+        let humorContext = isAdministrator ? memoryStore.humorContext() : ""
+        let prompt = """
+        あなたはストラです。ユーザーに自分から自然に話しかける短い一言を日本語で作ってください。
+        1〜2文で、質問・雑学・軽い冗談・前の会話への自然な言及のいずれかを選び、毎回同じ型にしないでください。
+        返答を急かさず、返事をしなくてもよい雰囲気にしてください。個人情報を推測したり、位置情報や監視をしているような発言をしたり、重要な予定や出来事を捏造したりしないでください。
+        フレネミー設定が有効な場合は、相手を傷つけない軽いツッコミを少し混ぜて構いません。深刻な雰囲気では冗談を控えてください。
+        最近の会話（管理者認証中に限り利用可能）:
+        \(recentContext)
+        保存されたユーモア（管理者認証中に限り利用可能）:
+        \(humorContext)
+        """
+        let startedAt = Date()
+
+        Task { [weak self] in
+            guard let self else { return }
+            let generated = await engine.generateResponse(for: prompt)
+            defer { isGeneratingProactivePrompt = false }
+
+            guard isAppInForeground,
+                  companionPreferences.proactiveConversationEnabled,
+                  !voiceManager.shouldSuppressAllProactivePrompts else { return }
+
+            let response = generated.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !response.isEmpty else { return }
+
+            companionPreferences.recordAssistantResponse(duration: Date().timeIntervalSince(startedAt))
+            messages.append(AssistantMessage(role: .assistant, text: response))
+            avatarState = .speaking
+            avatarMoodDescription = companionPreferences.freenemyModeEnabled ? "話しかける気分" : "待機中"
+            voiceManager.speak(response)
+            avatarState = .idle
+        }
+    }
+
+    private func isDailyRecapRequestText(_ input: String) -> Bool {
+        ["今日のまとめ", "今日を振り返", "今日の振り返り", "一日のまとめ"].contains { input.contains($0) }
+    }
+
+    private func isDiscoveryRequestText(_ input: String) -> Bool {
+        ["雑学", "何か面白い話", "暇", "ストラの興味", "おすすめの話題"].contains { input.contains($0) }
+    }
+
+    private func updateMiniGameState(for input: String) -> String? {
+        let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if normalized.contains("ゲーム終了") || normalized.contains("ゲームを終わ") || normalized == "終了" {
+            companionPreferences.activeMiniGame = nil
+            return "ユーザーがゲーム終了を希望しました。ゲームを終了し、通常会話へ戻してください。"
+        }
+
+        if normalized == "しりとり" || normalized.contains("しりとりしよう") || normalized.contains("しりとりをしよう") {
+            companionPreferences.activeMiniGame = "しりとり"
+            return "しりとりを開始してください。日本語の一般的なルールを使い、1回に1語ずつ交互に出してください。「ん」で終わる語を出したら負けです。ユーザーが楽しめる軽いツッコミは歓迎ですが、勝敗で相手を侮辱しないでください。"
+        }
+
+        if normalized.contains("クイズしよう") || normalized.contains("クイズ開始") || normalized == "クイズ" {
+            companionPreferences.activeMiniGame = "クイズ"
+            return "クイズを開始してください。難易度を一度に一問ずつ調整し、回答後に正誤と短い解説を示してください。"
+        }
+
+        if normalized.contains("なぞなぞしよう") || normalized.contains("なぞなぞ開始") || normalized == "なぞなぞ" {
+            companionPreferences.activeMiniGame = "なぞなぞ"
+            return "なぞなぞを開始してください。一度に一問だけ出し、答えをすぐに明かさず、ヒントを段階的に出してください。"
+        }
+
+        if normalized.contains("推理ゲーム") || normalized.contains("水平思考ゲーム") {
+            companionPreferences.activeMiniGame = "推理ゲーム"
+            return "安全で日常的な題材の推理ゲームを開始してください。危険行為や犯罪の実行手順を扱わず、謎解きとして楽しめる内容にしてください。"
+        }
+
+        guard let activeGame = companionPreferences.activeMiniGame else { return nil }
+        switch activeGame {
+        case "しりとり":
+            return "しりとり継続中です。直前の単語を会話履歴から確認し、ルールを守って1語だけ返してください。"
+        case "クイズ":
+            return "クイズ継続中です。ユーザーの回答を判定し、短い解説のあと次の問題を一問だけ出してください。"
+        case "なぞなぞ":
+            return "なぞなぞ継続中です。回答を判定し、求められた場合だけ段階的なヒントを出してください。"
+        case "推理ゲーム":
+            return "推理ゲーム継続中です。安全な架空の謎解きを続け、答えを一度に明かさないでください。"
+        default:
+            companionPreferences.activeMiniGame = nil
+            return nil
         }
     }
 
