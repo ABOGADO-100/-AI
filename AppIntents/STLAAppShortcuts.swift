@@ -11,16 +11,69 @@ struct OpenSTLAIntent: AppIntent {
     }
 }
 
+struct STLAStartDailyRecapIntent: AppIntent {
+    static var title: LocalizedStringResource = "ストラに今日のまとめを頼む"
+    static var description = IntentDescription("STLAを開いて、今日の振り返りを開始します。")
+    static var openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set("今日のまとめ", forKey: "stla.pendingShortcutPrompt")
+        return .result()
+    }
+}
+
+struct STLAStartQuizIntent: AppIntent {
+    static var title: LocalizedStringResource = "ストラとクイズを始める"
+    static var description = IntentDescription("STLAを開いて、短いクイズを開始します。")
+    static var openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set("クイズ開始", forKey: "stla.pendingShortcutPrompt")
+        return .result()
+    }
+}
+
+struct STLAStartShiritoriIntent: AppIntent {
+    static var title: LocalizedStringResource = "ストラとしりとりを始める"
+    static var description = IntentDescription("STLAを開いて、しりとりを開始します。")
+    static var openAppWhenRun = true
+
+    func perform() async throws -> some IntentResult {
+        UserDefaults.standard.set("しりとりしよう", forKey: "stla.pendingShortcutPrompt")
+        return .result()
+    }
+}
+
 struct STLAAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: OpenSTLAIntent(),
-            phrases: [
-                "STLAを開く",
-                "STLAと話す"
-            ],
-            shortTitle: "STLAを開く",
-            systemImageName: "sparkles"
-        )
+        [
+            AppShortcut(
+                intent: OpenSTLAIntent(),
+                phrases: [
+                    "STLAを開く",
+                    "STLAと話す"
+                ],
+                shortTitle: "STLAを開く",
+                systemImageName: "sparkles"
+            ),
+            AppShortcut(
+                intent: STLAStartDailyRecapIntent(),
+                phrases: ["ストラに今日のまとめを頼む"],
+                shortTitle: "今日のまとめ",
+                systemImageName: "calendar"
+            ),
+            AppShortcut(
+                intent: STLAStartQuizIntent(),
+                phrases: ["ストラとクイズを始める"],
+                shortTitle: "クイズ",
+                systemImageName: "questionmark.circle"
+            ),
+            AppShortcut(
+                intent: STLAStartShiritoriIntent(),
+                phrases: ["ストラとしりとりを始める"],
+                shortTitle: "しりとり",
+                systemImageName: "character.book.closed"
+            )
+        ]
     }
 }
