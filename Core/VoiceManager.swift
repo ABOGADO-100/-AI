@@ -7,7 +7,15 @@ import Combine
 final class VoiceManager: ObservableObject {
     @Published var isVoiceEnabled = false
     @Published var selectedGender: VoiceGender = .female
-    var speechEnvironmentDescription: String { environmentMonitor.statusDescription }
+    var speechEnvironmentDescription: String {
+        if !isVoiceEnabled { return "音声出力はOFFです" }
+        if contextSettings.isWithinSchoolQuietHours() { return "授業時間帯のため音声を停止しています" }
+        if contextSettings.publicPlaceQuietMode { return "手動静音モード中です" }
+        if contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech {
+            return "移動中と判定したため音声を控えています"
+        }
+        return environmentMonitor.statusDescription
+    }
 
     var shouldSuppressAllProactivePrompts: Bool {
         contextSettings.isWithinSchoolQuietHours()
