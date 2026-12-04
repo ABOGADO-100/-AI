@@ -18,6 +18,7 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var pendingOnlineSearch: OnlineSearchRequest?
     @Published private(set) var currentSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerStatusMessage: String?
+    private var hasPendingSpeechSpeakerResult = false
 
     let voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
@@ -59,9 +60,15 @@ final class AssistantViewModel: ObservableObject {
 
         // Apply the result from this one foreground voice-input session only.
         // Typed messages retain the existing administrator session behavior.
-        let recognizedSpeaker = currentSpeakerRecognition
+        let recognizedSpeaker: SpeakerRecognition?
+        if hasPendingSpeechSpeakerResult {
+            recognizedSpeaker = speechInput.sessionSpeakerRecognition ?? .ambiguous
+            speakerStatusMessage = speechInput.speakerRecognitionStatus
+            hasPendingSpeechSpeakerResult = false
+        } else {
+            recognizedSpeaker = currentSpeakerRecognition
+        }
         currentSpeakerRecognition = nil
-        speakerStatusMessage = nil
         if let recognizedSpeaker {
             administratorAuthenticator.applySpeakerRecognition(recognizedSpeaker)
         }
@@ -257,7 +264,8 @@ final class AssistantViewModel: ObservableObject {
         let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         speechInput.stopListening()
         inputText = transcript
-        currentSpeakerRecognition = speechInput.sessionSpeakerRecognition ?? .ambiguous
+        hasPendingSpeechSpeakerResult = true
+        currentSpeakerRecognition = nil
         speakerStatusMessage = speechInput.speakerRecognitionStatus
         avatarState = .idle
     }
