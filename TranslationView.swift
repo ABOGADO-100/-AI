@@ -7,7 +7,6 @@ struct TranslationView: View {
     @State private var configuration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
-        preferredStrategy: .highFidelity
     )
 
     var body: some View {
