@@ -214,7 +214,7 @@ final class AssistantViewModel: ObservableObject {
             Task {
                 do {
                     let results = try await onlineSearchProvider.search(query: request.query)
-                    completeOnlineSearch(results, requestID: request.id)
+                    await completeOnlineSearch(results, requestID: request.id)
                 } catch {
                     failOnlineSearch(error, requestID: request.id)
                 }
@@ -366,24 +366,45 @@ final class AssistantViewModel: ObservableObject {
         return true
     }
 
-    func completeOnlineSearch(_ results: [OnlineSearchResult], requestID: UUID) {
+    func completeOnlineSearch(_ results: [OnlineSearchResult], requestID: UUID) async {
         guard let request = pendingOnlineSearch, request.id == requestID else { return }
-
-        pendingOnlineSearch = nil
         guard isConversationScopeCurrent(
             request.scope,
             administratorSessionAtStart: request.administratorSessionAtStart,
             generation: request.scopeGeneration
         ) else {
+            pendingOnlineSearch = nil
             isProcessing = false
             avatarState = .idle
             return
         }
-        let response = OnlineSearchFormatter.format(query: request.query, results: results)
+
+        let summary = await engine.summarizeSearchResults(
+            query: request.query,
+            results: results,
+            scope: request.scope
+        )
+
+        // A scope switch or a newer request invalidates the result while synthesis is running.
+        guard pendingOnlineSearch?.id == requestID,
+              isConversationScopeCurrent(
+                request.scope,
+                administratorSessionAtStart: request.administratorSessionAtStart,
+                generation: request.scopeGeneration
+              ) else {
+            return
+        }
+
+        pendingOnlineSearch = nil
+        let response = OnlineSearchFormatter.format(
+            query: request.query,
+            results: results,
+            summary: summary
+        )
         messages.append(AssistantMessage(role: .assistant, text: response))
         avatarState = .speaking
         avatarMood = .curious
-        voiceManager.speak(response)
+        voiceManager.speak(summary ?? "検索結果を画面に表示しました。参照元も確認できます。")
         isProcessing = false
         avatarMood = .curious
         avatarState = .idle
