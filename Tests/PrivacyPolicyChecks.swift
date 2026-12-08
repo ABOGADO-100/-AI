@@ -129,12 +129,12 @@ struct PrivacyPolicyChecks {
             "Saved memory was not clearly isolated as untrusted reference data"
         )
         let directionalControlMemory = PromptInjectionPolicy.wrapExternalData(
-            "安全な記憶\\u{202E}表示順を偽装する文字",
+            "安全な記憶\u{202E}表示順を偽装する文字",
             source: "テスト記憶",
             maxCharacters: 200
         )
         precondition(
-            !directionalControlMemory.contains("\\u{202E}"),
+            !directionalControlMemory.contains("\u{202E}"),
             "Directional control characters were retained in saved memory context"
         )
 
