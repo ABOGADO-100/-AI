@@ -119,7 +119,7 @@
 			SWIFT_VERSION = 5.0;
 			TARGETED_DEVICE_FAMILY = 1;
 			SWIFT_EMIT_LOC_STRINGS = YES;
-			ENABLE_APP_SHORTCUTS_FLEXIBLE_MATCHING = NO;
+			APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING = NO;
 		}; name = Debug; };
 		800000000000000000000002 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
 			ALWAYS_SEARCH_USER_PATHS = NO;
@@ -135,7 +135,7 @@
 			SWIFT_VERSION = 5.0;
 			TARGETED_DEVICE_FAMILY = 1;
 			SWIFT_EMIT_LOC_STRINGS = YES;
-			ENABLE_APP_SHORTCUTS_FLEXIBLE_MATCHING = NO;
+			APP_SHORTCUTS_ENABLE_FLEXIBLE_MATCHING = NO;
 		}; name = Release; };
 		800000000000000000000003 /* Debug Project */ = {isa = XCBuildConfiguration; buildSettings = { }; name = Debug; };
 		800000000000000000000004 /* Release Project */ = {isa = XCBuildConfiguration; buildSettings = { }; name = Release; };
