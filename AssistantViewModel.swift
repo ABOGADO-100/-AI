@@ -23,6 +23,10 @@ final class AssistantViewModel: ObservableObject {
     private var foregroundTimer: Timer?
     private var isAppInForeground = false
     private var isGeneratingProactivePrompt = false
+    private var proactivePromptTask: Task<Void, Never>?
+    private var proactivePromptID: UUID?
+    private var activeResponseTask: Task<Void, Never>?
+    private var activeResponseID: UUID?
     private var activeMiniGames: [AIConversationScope: String] = [:]
     private var displayedConversationScope: AIConversationScope = .guest
     private var conversationScopeGeneration = UUID()
@@ -112,6 +116,13 @@ final class AssistantViewModel: ObservableObject {
         engine.resetConversation(for: previousScope)
         activeMiniGames[previousScope] = nil
 
+        activeResponseID = nil
+        activeResponseTask?.cancel()
+        activeResponseTask = nil
+        proactivePromptID = nil
+        proactivePromptTask?.cancel()
+        proactivePromptTask = nil
+        isGeneratingProactivePrompt = false
         voiceManager.stop()
         speechInput.discardCurrentSession()
         inputText = ""
@@ -226,7 +237,10 @@ final class AssistantViewModel: ObservableObject {
         avatarState = .thinking
         avatarMood = moodForInput(input)
 
-        Task {
+        let responseTaskID = UUID()
+        activeResponseID = responseTaskID
+        activeResponseTask = Task { [weak self] in
+            guard let self else { return }
             let responseStartedAt = Date()
             let isAdministrator = isAdministratorAtStart
             let knownPerson: KnownPersonSummary?
@@ -300,10 +314,15 @@ final class AssistantViewModel: ObservableObject {
 
             let generatedResponse = await engine.generateResponse(for: prompt, scope: conversationScope)
 
-            guard isConversationScopeCurrent(
-                conversationScope,
-                administratorSessionAtStart: administratorSessionAtStart,
-                generation: conversationGenerationAtStart
+            guard ResponseTaskPolicy.mayPublish(
+                requestID: responseTaskID,
+                activeRequestID: activeResponseID,
+                isCancelled: Task.isCancelled,
+                conversationIsCurrent: isConversationScopeCurrent(
+                    conversationScope,
+                    administratorSessionAtStart: administratorSessionAtStart,
+                    generation: conversationGenerationAtStart
+                )
             ) else {
                 return
             }
@@ -328,16 +347,43 @@ final class AssistantViewModel: ObservableObject {
                 )
             }
 
-            guard isConversationScopeCurrent(
-                conversationScope,
-                administratorSessionAtStart: administratorSessionAtStart,
-                generation: conversationGenerationAtStart
+            guard ResponseTaskPolicy.mayPublish(
+                requestID: responseTaskID,
+                activeRequestID: activeResponseID,
+                isCancelled: Task.isCancelled,
+                conversationIsCurrent: isConversationScopeCurrent(
+                    conversationScope,
+                    administratorSessionAtStart: administratorSessionAtStart,
+                    generation: conversationGenerationAtStart
+                )
             ) else {
                 return
             }
             isProcessing = false
             avatarState = .idle
+            activeResponseID = nil
+            activeResponseTask = nil
         }
+    }
+
+    /// Stops current speech output and invalidates any response that has not
+    /// finished. Late AI, search, or translation callbacks are ignored.
+    func stopCurrentResponse() {
+        voiceManager.stop()
+        activeResponseID = nil
+        activeResponseTask?.cancel()
+        activeResponseTask = nil
+
+        proactivePromptID = nil
+        proactivePromptTask?.cancel()
+        proactivePromptTask = nil
+        isGeneratingProactivePrompt = false
+
+        pendingOnlineSearch = nil
+        pendingConversationTranslation = nil
+        isProcessing = false
+        avatarState = .idle
+        avatarMood = .calm
     }
 
     private func handleSocialMediaCommand(_ input: String) -> Bool {
@@ -485,8 +531,9 @@ final class AssistantViewModel: ObservableObject {
     }
 
     func identifyCurrentSpeaker() {
-        guard !isProcessing, !speechInput.isListening else { return }
+        guard isAppInForeground, !isProcessing, !speechInput.isListening else { return }
 
+        voiceManager.stop()
         speakerStatusMessage = "声を確認しています。登録済みの相手が3秒ほど話してください。"
         Task {
             let result = await administratorAuthenticator.identifyCurrentSpeaker()
@@ -516,6 +563,11 @@ final class AssistantViewModel: ObservableObject {
             speakerStatusMessage = "アプリが画面に表示されているときだけ音声入力できます。"
             return
         }
+        guard !isProcessing else {
+            speakerStatusMessage = "ストラの応答を停止してから音声入力を開始してください。"
+            return
+        }
+        voiceManager.stop()
         avatarState = .listening
         avatarMood = .focused
         currentSpeakerRecognition = nil
