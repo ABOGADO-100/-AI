@@ -37,8 +37,8 @@ jobs:
 
       - name: Run privacy policy regression checks
         run: |
-          swiftc -parse-as-library Core/STLASecurityPolicy.swift Tests/PrivacyPolicyChecks.swift -o "$RUNNER_TEMP/stla-privacy-checks"
-          "$RUNNER_TEMP/stla-privacy-checks"
+          swiftc -parse-as-library Core/STLASecurityPolicy.swift Core/OnlineSearchProvider.swift Tests/PrivacyPolicyChecks.swift -o "$RUNNER_TEMP/stla-regression-checks"
+          "$RUNNER_TEMP/stla-regression-checks"
 
       - name: Build for generic iPhone device
         run: |
