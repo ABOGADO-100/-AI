@@ -311,6 +311,7 @@ private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var assistant: AssistantViewModel
+    @State private var confirmsMemoryDeletion = false
 
     private static func timeToday(minutes: Int) -> Date {
         Calendar.current.date(
@@ -493,12 +494,23 @@ private struct SettingsView: View {
                     Text("管理者認証中のみ、長期・中期記憶を会話コンテキストへ提供します。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text("記憶ファイルはiOSのファイル保護を有効にして保存します。端末がロックされている間は、他のアプリから読み出せないよう保護されます。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let storageError = assistant.memoryStore.persistenceErrorMessage {
+                        Label(storageError, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
                     Button("長期記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
                     }
 
                     Button("中期記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clearMediumTerm()
+                    }
+                    Button("長期・中期記憶をすべて削除", role: .destructive) {
+                        confirmsMemoryDeletion = true
                     }
                 }
 
@@ -528,6 +540,14 @@ private struct SettingsView: View {
                 }
             }
             .navigationTitle("設定")
+            .alert("すべての記憶を削除しますか？", isPresented: $confirmsMemoryDeletion) {
+                Button("削除", role: .destructive) {
+                    assistant.memoryStore.clearAll()
+                }
+                Button("キャンセル", role: .cancel) { }
+            } message: {
+                Text("保存されている長期記憶と中期記憶を削除します。削除後は元に戻せません。")
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完了") {
@@ -560,10 +580,10 @@ private struct AdministratorView: View {
 
                 Text(assistant.administratorAuthenticator.isAuthenticated
                      ? "管理者として認証済み"
-                     : "声で管理者確認を行います")
+                     : "iPhoneの本人確認と声の照合を行います")
                     .font(.headline)
 
-                Text("顔認証は使用しません。登録した声の特徴を端末内で照合します。友人・家族の登録は本人の明示的な同意が必要です。")
+                Text("管理者認証では、まずiPhone本体のFace ID/Touch IDまたはパスコードで本人確認し、その後に登録した声の特徴を端末内で照合します。声の一致だけでは管理者権限を付与しません。友人・家族の声を登録する場合は本人の明示的な同意が必要です。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -596,7 +616,7 @@ private struct AdministratorView: View {
                                 .padding(.horizontal)
                             }
 
-                            Button(authenticating ? "声を登録中…" : "管理者の声を登録") {
+                            Button(authenticating ? "本人確認・声を登録中…" : "本人確認して管理者の声を登録") {
                                 authenticating = true
                                 Task {
                                     _ = await assistant.administratorAuthenticator.enrollAdministratorVoice()
@@ -607,7 +627,7 @@ private struct AdministratorView: View {
                             .disabled(authenticating)
                         }
                     } else {
-                        Button(authenticating ? "声を確認中…" : "声で管理者確認") {
+                        Button(authenticating ? "本人確認中…" : "端末と声で管理者確認") {
                             authenticating = true
                             Task {
                                 _ = await assistant.administratorAuthenticator.authenticateByVoice()
