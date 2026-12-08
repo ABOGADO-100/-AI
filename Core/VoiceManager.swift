@@ -62,8 +62,13 @@ final class VoiceManager: ObservableObject {
         )
     }
 
-    func canSpeakProactively(appIsForeground: Bool, isListening: Bool, now: Date = .now) -> Bool {
-        SpeechContextPolicy.canSpeakProactively(
+    func proactiveSpeechDecision(
+        appIsForeground: Bool,
+        isListening: Bool,
+        networkAvailable: Bool,
+        now: Date = .now
+    ) -> SpeechContextPolicy.ProactiveSpeechDecision {
+        SpeechContextPolicy.assessProactiveSpeech(
             appIsForeground: appIsForeground,
             isListening: isListening,
             voiceEnabled: isVoiceEnabled,
@@ -72,8 +77,23 @@ final class VoiceManager: ObservableObject {
             locationAwarenessEnabled: contextSettings.locationAwarenessEnabled,
             speed: environmentMonitor.latestSpeed,
             locationTimestamp: environmentMonitor.latestLocationTimestamp,
+            networkAvailable: networkAvailable,
             now: now
         )
+    }
+
+    func canSpeakProactively(
+        appIsForeground: Bool,
+        isListening: Bool,
+        networkAvailable: Bool = true,
+        now: Date = .now
+    ) -> Bool {
+        proactiveSpeechDecision(
+            appIsForeground: appIsForeground,
+            isListening: isListening,
+            networkAvailable: networkAvailable,
+            now: now
+        ).isAllowed
     }
 
     @Published var contextSettings = VoiceSettings()
@@ -152,8 +172,17 @@ final class VoiceManager: ObservableObject {
     }
 
     /// Proactive speech has stricter checks than user-requested spoken replies.
-    func speakProactively(_ text: String, appIsForeground: Bool, isListening: Bool) {
-        guard canSpeakProactively(appIsForeground: appIsForeground, isListening: isListening) else {
+    func speakProactively(
+        _ text: String,
+        appIsForeground: Bool,
+        isListening: Bool,
+        networkAvailable: Bool
+    ) {
+        guard canSpeakProactively(
+            appIsForeground: appIsForeground,
+            isListening: isListening,
+            networkAvailable: networkAvailable
+        ) else {
             return
         }
         speak(text)
