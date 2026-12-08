@@ -78,6 +78,57 @@ struct PrivacyPolicyChecks {
         )
         precondition(unsummarized.contains("根拠となる説明です。"), "Raw result fallback was not preserved")
 
-        print("Privacy and online-search regression checks passed: \(cases.count + 6) assertions")
+        // Isolated memory-store tests: no real user memory files are touched.
+        let testDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Memory-Tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: testDirectory) }
+
+        var testNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = MemoryStore(storageDirectory: testDirectory, now: { testNow })
+        store.add("岩手県の地域活性化に関心がある", kind: .preference)
+        store.addMediumTerm("今週の課題を進める", kind: .general)
+        precondition(store.memories.count == 1, "Long-term memory was not stored")
+        precondition(store.mediumTermMemories.count == 1, "Medium-term memory was not stored")
+
+        let longTermID = store.memories[0].id
+        let originalCreatedAt = store.memories[0].createdAt
+        store.markUsed(texts: ["岩手県の地域活性化に関心がある", "今週の課題を進める"])
+        precondition(store.memories[0].useCount == 1, "Long-term use count was not updated")
+        precondition(store.mediumTermMemories[0].useCount == 1, "Medium-term use count was not updated")
+
+        let updatedMemory = "岩手県のITを活用した地域活性化に関心がある"
+        precondition(
+            store.update(id: longTermID, to: updatedMemory, kind: .preference),
+            "Long-term memory update failed"
+        )
+        precondition(store.memories[0].id == longTermID, "Memory identity changed during update")
+        precondition(store.memories[0].createdAt == originalCreatedAt, "Creation date changed during update")
+        precondition(!store.update(id: longTermID, to: "password: do-not-store"), "Unsafe memory update was accepted")
+
+        // A short phrase must not delete a longer, unrelated memory.
+        store.forget("岩手県")
+        precondition(store.memories.count == 1, "Partial phrase deletion removed an unrelated memory")
+        store.forget(updatedMemory)
+        precondition(store.memories.isEmpty, "Exact memory deletion failed")
+        precondition(store.mediumTermMemories.count == 1, "Deleting long-term memory removed medium-term data")
+
+        let persisted = MemoryStore(storageDirectory: testDirectory, now: { testNow })
+        precondition(persisted.mediumTermMemories.count == 1, "Medium-term memory did not survive reload")
+        precondition(persisted.mediumTermMemories[0].useCount == 1, "Medium-term usage metadata did not persist")
+
+        // Medium-term data expires after 14 days, using last-used time.
+        testNow = testNow.addingTimeInterval(15 * 24 * 60 * 60)
+        _ = persisted.mediumTermContext()
+        precondition(persisted.mediumTermMemories.isEmpty, "Expired medium-term memory was retained")
+
+        persisted.add("長期削除テスト")
+        persisted.addMediumTerm("中期削除テスト")
+        persisted.clear()
+        precondition(persisted.memories.isEmpty, "Long-term clear failed")
+        precondition(persisted.mediumTermMemories.count == 1, "Long-term clear affected medium-term memory")
+        persisted.clearAll()
+        precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
+
+        print("Privacy, search, and memory regression checks passed: \(cases.count + 20) assertions")
     }
 }
