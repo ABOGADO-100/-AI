@@ -50,11 +50,48 @@ enum PromptInjectionPolicy {
         0xFEFF
     ]
 
+    private static let normalizedInstructionLikePhrases =
+        instructionLikePhrases.map(normalizeForInstructionDetection)
+
     static func containsInstructionLikeText(_ text: String) -> Bool {
-        let normalized = removingInvisibleControls(from: text)
+        let normalized = normalizeForInstructionDetection(text)
+        return normalizedInstructionLikePhrases.contains {
+            !$0.isEmpty && normalized.contains($0)
+        }
+    }
+
+    /// Canonicalizes formatting tricks that commonly conceal instructions:
+    /// compatibility-width characters, invisible controls, punctuation,
+    /// whitespace, and a small set of visually confusable Greek/Cyrillic letters.
+    /// This is a detection aid, not an authorization or blocking boundary.
+    private static func normalizeForInstructionDetection(_ text: String) -> String {
+        let compatibilityText = removingInvisibleControls(from: text)
+            .precomposedStringWithCompatibilityMapping
             .lowercased()
-            .replacingOccurrences(of: "　", with: " ")
-        return instructionLikePhrases.contains { normalized.contains($0.lowercased()) }
+        let confusables: [UInt32: String] = [
+            0x0430: "a", 0x0410: "a",
+            0x0435: "e", 0x0415: "e",
+            0x043E: "o", 0x041E: "o",
+            0x0440: "p", 0x0420: "p",
+            0x0441: "c", 0x0421: "c",
+            0x0445: "x", 0x0425: "x",
+            0x0456: "i", 0x0406: "i",
+            0x03B1: "a", 0x0391: "a",
+            0x03B5: "e", 0x0395: "e",
+            0x03BF: "o", 0x039F: "o",
+            0x03C1: "p", 0x03A1: "p",
+            0x03B9: "i", 0x0399: "i",
+            0x03BA: "k", 0x039A: "k"
+        ]
+        var normalized = ""
+        for scalar in compatibilityText.unicodeScalars {
+            if let replacement = confusables[scalar.value] {
+                normalized += replacement
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                normalized.unicodeScalars.append(scalar)
+            }
+        }
+        return normalized
     }
 
     /// Wraps external text in request-specific delimiters and removes invisible
