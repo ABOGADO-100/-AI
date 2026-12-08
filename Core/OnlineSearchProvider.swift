@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct OnlineSearchResult: Identifiable, Codable {
     let id: String
@@ -133,6 +135,7 @@ enum SocialPlatform: String, CaseIterable {
     }
 }
 
+#if canImport(UIKit)
 enum SocialMediaAccess {
     static func open(_ platform: SocialPlatform) -> Bool {
         guard UIApplication.shared.canOpenURL(platform.webURL) else {
@@ -143,19 +146,58 @@ enum SocialMediaAccess {
         return true
     }
 }
+#endif
 
 enum OnlineSearchFormatter {
-    static func format(query: String, results: [OnlineSearchResult]) -> String {
+    static func format(
+        query: String,
+        results: [OnlineSearchResult],
+        summary: String? = nil
+    ) -> String {
         guard !results.isEmpty else {
             return "「\(query)」について、検索結果を取得できませんでした。別の言い方でもう一度試してみてください。"
         }
 
-        let body = results.enumerated().map { index, result in
-            let urlLine = result.url.map { "\n\($0.absoluteString)" } ?? ""
-            return "\(index + 1). \(result.title)\n\(result.snippet)\(urlLine)"
+        let limitedResults = Array(results.prefix(5))
+        if let summary = summary?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !summary.isEmpty {
+            let sources = limitedResults.enumerated().map { index, result in
+                let title = result.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let urlLine = validatedSourceURL(result.url).map { "\n\($0)" } ?? ""
+                return "[\(index + 1)] \(title.isEmpty ? "タイトルなし" : title)\(urlLine)"
+            }.joined(separator: "\n")
+
+            return """
+            「\(query)」について調べました。
+
+            \(summary)
+
+            参照元:
+            \(sources)
+
+            ※これは取得できた検索結果の要約です。重要な判断に使う場合は、参照元の本文や公的な一次情報も確認してください。
+            """
         }
-        .joined(separator: "\n\n")
+
+        let body = limitedResults.enumerated().map { index, result in
+            let title = result.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snippet = String(result.snippet.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1_000))
+            let urlLine = validatedSourceURL(result.url).map { "\n\($0)" } ?? ""
+            return "\(index + 1). \(title.isEmpty ? "タイトルなし" : title)\n\(snippet)\(urlLine)"
+        }.joined(separator: "\n\n")
 
         return "「\(query)」の検索結果です。\n\n\(body)"
+    }
+
+    private static func validatedSourceURL(_ url: URL?) -> String? {
+        guard let url,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              let host = url.host, !host.isEmpty,
+              url.user == nil,
+              url.password == nil else {
+            return nil
+        }
+        return url.absoluteString
     }
 }
