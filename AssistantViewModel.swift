@@ -247,7 +247,10 @@ final class AssistantViewModel: ObservableObject {
                 ))
                 return
             }
-            let saved = adaptiveLearningStore.addRule(learningNote)
+            let saved = adaptiveLearningStore.addRule(
+                learningNote.text,
+                kind: learningNote.kind
+            )
             messages.append(AssistantMessage(
                 role: .assistant,
                 text: saved
@@ -466,12 +469,23 @@ final class AssistantViewModel: ObservableObject {
         avatarMood = .calm
     }
 
-    private func learningNotePayload(from input: String) -> String? {
-        let prefixes = ["学習して:", "学習して：", "これを覚えて:", "これを覚えて："]
-        for prefix in prefixes where input.hasPrefix(prefix) {
+    private func learningNotePayload(
+        from input: String
+    ) -> (text: String, kind: AdaptiveLearningStore.RuleKind)? {
+        let prefixes: [(String, AdaptiveLearningStore.RuleKind)] = [
+            ("学習して:", .preference),
+            ("学習して：", .preference),
+            ("これを覚えて:", .preference),
+            ("これを覚えて：", .preference),
+            ("修正を学習して:", .correction),
+            ("修正を学習して：", .correction),
+            ("参考情報を学習して:", .reference),
+            ("参考情報を学習して：", .reference)
+        ]
+        for (prefix, kind) in prefixes where input.hasPrefix(prefix) {
             let value = String(input.dropFirst(prefix.count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            return value.isEmpty ? nil : value
+            return value.isEmpty ? nil : (value, kind)
         }
         return nil
     }
