@@ -29,6 +29,20 @@ final class VoiceManager: ObservableObject {
         return true
     }
 
+    func canSpeakProactively(appIsForeground: Bool, isListening: Bool, now: Date = .now) -> Bool {
+        SpeechContextPolicy.canSpeakProactively(
+            appIsForeground: appIsForeground,
+            isListening: isListening,
+            voiceEnabled: isVoiceEnabled,
+            schoolQuietHours: contextSettings.isWithinSchoolQuietHours(now: now),
+            manualQuietMode: contextSettings.publicPlaceQuietMode,
+            locationAwarenessEnabled: contextSettings.locationAwarenessEnabled,
+            speed: environmentMonitor.latestSpeed,
+            locationTimestamp: environmentMonitor.latestLocationTimestamp,
+            now: now
+        )
+    }
+
     @Published var contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
     private let environmentMonitor = SpeechEnvironmentMonitor()
@@ -91,6 +105,15 @@ final class VoiceManager: ObservableObject {
         synthesizer.speak(utterance)
     }
 
+    /// Proactive speech has stricter checks than a user-requested spoken reply.
+    /// Unknown or stale location is treated conservatively when location awareness is enabled.
+    func speakProactively(_ text: String, appIsForeground: Bool, isListening: Bool) {
+        guard canSpeakProactively(appIsForeground: appIsForeground, isListening: isListening) else {
+            return
+        }
+        speak(text)
+    }
+
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
     }
@@ -103,17 +126,21 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     private var isEnabled = false
     var onLocationUpdate: (() -> Void)?
     private(set) var latestSpeed: CLLocationSpeed?
+    private(set) var latestLocationTimestamp: Date?
     private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
     var shouldSuppressSpeech: Bool {
-        guard let speed = latestSpeed, speed >= 1.6 else { return false }
-        return true
+        SpeechContextPolicy.shouldSuppressForMovement(
+            speed: latestSpeed,
+            locationTimestamp: latestLocationTimestamp,
+            now: .now
+        )
     }
 
     var statusDescription: String {
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            if let speed = latestSpeed, speed >= 1.6 {
+            if shouldSuppressSpeech {
                 return "移動中のため音声を控えます"
             }
             return "位置情報による移動状況を確認中"
@@ -146,8 +173,10 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
             locationManager.requestWhenInUseAuthorization()
         case .denied, .restricted:
             latestSpeed = nil
+            latestLocationTimestamp = nil
         @unknown default:
             latestSpeed = nil
+            latestLocationTimestamp = nil
         }
     }
 
@@ -155,6 +184,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         isEnabled = false
         locationManager.stopUpdatingLocation()
         latestSpeed = nil
+        latestLocationTimestamp = nil
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -196,6 +226,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         } else {
             locationManager.stopUpdatingLocation()
             latestSpeed = nil
+            latestLocationTimestamp = nil
         }
     }
 
@@ -208,6 +239,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
               abs(timestamp.timeIntervalSinceNow) < 30 else { return }
 
         latestSpeed = speed >= 0 ? speed : nil
+        latestLocationTimestamp = timestamp
         onLocationUpdate?()
     }
 }
