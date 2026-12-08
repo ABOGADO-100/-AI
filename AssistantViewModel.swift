@@ -581,6 +581,11 @@ final class AssistantViewModel: ObservableObject {
                 sampleRate: sampleRate
             )
         }
+        if !speechInput.isListening {
+            avatarState = .idle
+            avatarMood = .calm
+            speakerStatusMessage = speechInput.errorMessage
+        }
     }
 
     /// Stops the foreground microphone session and places the recognized text
