@@ -604,7 +604,7 @@ struct PrivacyPolicyChecks {
         print("PERSONALITY ADMIN SUMMARY: \\(baselineAdminContext.debugDescription)")
         precondition(
             baselineAdminContext.contains("承認済みの人格調整回数:"),
-            "Administrator personality summary omitted the approved adjustment count"
+            "Administrator personality summary omitted the approved adjustment count: \\(baselineAdminContext.debugDescription); published count=\\(personalityStore.approvedAdjustmentCount)"
         )
         precondition(
             baselineAdminContext.contains("保留中の人格変更案はありません。"),
