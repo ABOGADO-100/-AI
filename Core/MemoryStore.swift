@@ -448,6 +448,7 @@ final class MemoryStore: ObservableObject {
             try data.write(to: url, options: [.atomic])
             #endif
             persistenceErrors.removeValue(forKey: key)
+            persistenceErrors.removeValue(forKey: "\(key)Read")
             refreshPersistenceErrorMessage()
         } catch {
             recordPersistenceFailure(
