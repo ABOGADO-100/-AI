@@ -61,7 +61,9 @@ final class MemoryStore: ObservableObject {
         self.mediumTermFileURL = directory.appendingPathComponent("medium-term-memories.json")
 
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        #if os(iOS)
         try? (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
+        #endif
         load()
         loadMediumTerm()
         pruneMediumTerm()
@@ -246,7 +248,14 @@ final class MemoryStore: ObservableObject {
     }
 
     func forgetMediumTerm(_ text: String) {
-        forget(text)
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return }
+        let normalized = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let previousCount = mediumTermMemories.count
+        mediumTermMemories.removeAll {
+            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
+        }
+        if mediumTermMemories.count != previousCount { saveMediumTerm() }
     }
 
     func context(limit: Int = 12) -> String {
@@ -361,7 +370,11 @@ final class MemoryStore: ObservableObject {
 
     private func saveMediumTerm() {
         guard let data = try? JSONEncoder().encode(mediumTermMemories) else { return }
+        #if os(iOS)
         try? data.write(to: mediumTermFileURL, options: [.atomic, .completeFileProtection])
+        #else
+        try? data.write(to: mediumTermFileURL, options: [.atomic])
+        #endif
     }
 
     private func load() {
@@ -393,6 +406,10 @@ final class MemoryStore: ObservableObject {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(memories) else { return }
+        #if os(iOS)
         try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        #else
+        try? data.write(to: fileURL, options: [.atomic])
+        #endif
     }
 }
