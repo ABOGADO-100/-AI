@@ -640,9 +640,9 @@ final class AssistantViewModel: ObservableObject {
         foregroundTimer = nil
 
         guard active else {
-            // Do not leave microphone capture or spoken output running after
-            // the app loses the foreground. Unsent speech is discarded.
-            voiceManager.stop()
+            // Invalidate in-flight generation, network callbacks, proactive
+            // check-ins, and TTS before the app leaves the foreground.
+            stopCurrentResponse()
             speechInput.discardCurrentSession()
             hasPendingSpeechSpeakerResult = false
             currentSpeakerRecognition = nil
