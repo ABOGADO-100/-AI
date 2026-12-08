@@ -1,8 +1,18 @@
 import Foundation
 
+enum AIConversationScope: Hashable {
+    case administrator
+    case guest
+}
+
 @MainActor
 protocol LocalAIEngine {
-    func generateResponse(for input: String) async -> String
+    func generateResponse(for input: String, scope: AIConversationScope) async -> String
+    func resetConversation(for scope: AIConversationScope)
+}
+
+extension LocalAIEngine {
+    func resetConversation(for scope: AIConversationScope) {}
 }
 
 @MainActor
@@ -21,8 +31,8 @@ final class DemoLocalAIEngine: LocalAIEngine {
     }
 
     private let personality: AssistantPersonality
-    private var activeGame: DemoGame?
-    private var lastShiritoriWord: String?
+    private var activeGames: [AIConversationScope: DemoGame] = [:]
+    private var lastShiritoriWords: [AIConversationScope: String] = [:]
 
     private let quizQuestions: [QuizQuestion] = [
         QuizQuestion(
@@ -46,7 +56,7 @@ final class DemoLocalAIEngine: LocalAIEngine {
         self.personality = personality
     }
 
-    func generateResponse(for input: String) async -> String {
+    func generateResponse(for input: String, scope: AIConversationScope) async -> String {
         let userInput = extractUserInput(from: input)
 
         if input.contains("あなたはストラです。ユーザーに自分から自然に話しかける短い一言") {
@@ -66,10 +76,15 @@ final class DemoLocalAIEngine: LocalAIEngine {
         }
 
         if input.contains("ミニゲーム状態:") {
-            return playGame(input: userInput, directive: gameDirective(from: input))
+            return playGame(input: userInput, directive: gameDirective(from: input), scope: scope)
         }
 
         return personality.response(to: userInput)
+    }
+
+    func resetConversation(for scope: AIConversationScope) {
+        activeGames[scope] = nil
+        lastShiritoriWords[scope] = nil
     }
 
     private func extractUserInput(from prompt: String) -> String {
@@ -90,39 +105,39 @@ final class DemoLocalAIEngine: LocalAIEngine {
             .first ?? ""
     }
 
-    private func playGame(input: String, directive: String) -> String {
+    private func playGame(input: String, directive: String, scope: AIConversationScope) -> String {
         if directive.contains("ユーザーがゲーム終了を希望") {
-            activeGame = nil
-            lastShiritoriWord = nil
+            activeGames[scope] = nil
+            lastShiritoriWords[scope] = nil
             return "了解です。ゲーム終了！通常会話に戻ります。"
         }
 
         if directive.contains("しりとりを開始してください") {
-            activeGame = .shiritori
-            lastShiritoriWord = "りんご"
+            activeGames[scope] = .shiritori
+            lastShiritoriWords[scope] = "りんご"
             return "しりとり開始です。最初は「りんご」！ 次は「ご」からどうぞ。"
         }
 
         if directive.contains("クイズを開始してください") {
-            activeGame = .quiz(index: 0)
+            activeGames[scope] = .quiz(index: 0)
             return "では第1問！\n\(quizQuestions[0].question)"
         }
 
         if directive.contains("なぞなぞを開始してください") {
-            activeGame = .riddle
+            activeGames[scope] = .riddle
             return "問題です。パンはパンでも、食べられないパンは何でしょう？"
         }
 
         if directive.contains("安全で日常的な題材の推理ゲーム") {
-            activeGame = .detective
+            activeGames[scope] = .detective
             return "推理ゲームです。ある人は雨の日に傘を持たずに歩いたのに、髪がまったく濡れませんでした。なぜでしょう？ はい／いいえで答えられる質問をどうぞ。"
         }
 
-        switch activeGame {
+        switch activeGames[scope] {
         case .shiritori:
-            return continueShiritori(with: input)
+            return continueShiritori(with: input, scope: scope)
         case .quiz(let index):
-            return continueQuiz(with: input, index: index)
+            return continueQuiz(with: input, index: index, scope: scope)
         case .riddle:
             if input.contains("ヒント") {
                 return "ヒント：料理で使う道具です。"
@@ -146,7 +161,7 @@ final class DemoLocalAIEngine: LocalAIEngine {
         }
     }
 
-    private func continueQuiz(with input: String, index: Int) -> String {
+    private func continueQuiz(with input: String, index: Int, scope: AIConversationScope) -> String {
         guard quizQuestions.indices.contains(index) else {
             activeGame = nil
             return "クイズ終了！ 全問出題しました。お付き合いありがとうございます。"
@@ -169,13 +184,13 @@ final class DemoLocalAIEngine: LocalAIEngine {
         return "\(result) \(explanation)\n\n第\(nextIndex + 1)問！\n\(quizQuestions[nextIndex].question)"
     }
 
-    private func continueShiritori(with input: String) -> String {
+    private func continueShiritori(with input: String, scope: AIConversationScope) -> String {
         let word = input.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "　", with: "")
 
         guard !word.isEmpty else { return "単語を一つどうぞ。前の言葉の最後の文字から始めてください。" }
-        guard let previous = lastShiritoriWord,
+        guard let previous = lastShiritoriWords[scope],
               let expected = previous.last else {
             lastShiritoriWord = "りんご"
             return "「りんご」から再開しましょう。「ご」からどうぞ。"
@@ -193,9 +208,9 @@ final class DemoLocalAIEngine: LocalAIEngine {
             return "「\(previous)」の次は「\(expected)」からです。もう一度どうぞ。"
         }
 
-        lastShiritoriWord = word
+        lastShiritoriWords[scope] = word
         let reply = shiritoriReply(for: normalizedKana(String(word.last ?? "あ")))
-        lastShiritoriWord = reply
+        lastShiritoriWords[scope] = reply
         return "つながっていますね。「\(word)」……ではストラは「\(reply)」！ 次は「\(reply.suffix(1))」からどうぞ。"
     }
 
