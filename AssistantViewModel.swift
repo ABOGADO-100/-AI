@@ -110,6 +110,9 @@ final class AssistantViewModel: ObservableObject {
         engine.resetConversation(for: previousScope)
         activeMiniGames[previousScope] = nil
 
+        voiceManager.stop()
+        speechInput.discardCurrentSession()
+        inputText = ""
         pendingOnlineSearch = nil
         pendingConversationTranslation = nil
         isProcessing = false
