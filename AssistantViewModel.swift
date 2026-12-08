@@ -694,12 +694,22 @@ final class AssistantViewModel: ObservableObject {
         """
         let startedAt = Date()
 
-        Task { [weak self] in
+        let promptID = UUID()
+        proactivePromptID = promptID
+        proactivePromptTask = Task { [weak self] in
             guard let self else { return }
-            let generated = await engine.generateResponse(for: prompt, scope: conversationScope)
-            defer { isGeneratingProactivePrompt = false }
+            defer {
+                if proactivePromptID == promptID {
+                    proactivePromptID = nil
+                    proactivePromptTask = nil
+                    isGeneratingProactivePrompt = false
+                }
+            }
 
-            guard isAppInForeground,
+            let generated = await engine.generateResponse(for: prompt, scope: conversationScope)
+            guard !Task.isCancelled,
+                  proactivePromptID == promptID,
+                  isAppInForeground,
                   companionPreferences.proactiveConversationEnabled,
                   !voiceManager.shouldSuppressAllProactivePrompts,
                   isConversationScopeCurrent(
