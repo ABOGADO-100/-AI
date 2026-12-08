@@ -50,6 +50,19 @@ struct PrivacyPolicyChecks {
         precondition(!redacted.contains("管理者情報"), "Third-party response redaction failed")
         precondition(redacted.contains("一般向けの案内です。"), "Safe response text was removed")
 
+        let credentialResponse = """
+        通常の説明です。
+        api_key: abcdef1234567890
+        パスワード：秘密の値です
+        Bearer abcdefghijklmnopqrstuvwxyz1234
+        説明の続きです。
+        """
+        let credentialRedacted = STLASecurityPolicy.redactThirdPartyResponse(credentialResponse)
+        precondition(!credentialRedacted.contains("abcdef1234567890"), "API key assignment was not redacted")
+        precondition(!credentialRedacted.contains("秘密の値です"), "Japanese password assignment was not redacted")
+        precondition(!credentialRedacted.contains("Bearer "), "Bearer credential was not redacted")
+        precondition(credentialRedacted.contains("通常の説明です。"), "Safe lines around credentials were removed")
+
         let trustedResult = OnlineSearchResult(
             id: "trusted",
             title: "公式資料",
@@ -276,6 +289,23 @@ struct PrivacyPolicyChecks {
         persisted.clearAll()
         precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
 
-        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 43) assertions")
+        // A storage setup/write failure must be visible instead of silently
+        // implying that the memory was safely persisted.
+        let blockedStoragePath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Blocked-Storage-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: blockedStoragePath) }
+        _ = FileManager.default.createFile(atPath: blockedStoragePath.path, contents: Data("not-a-directory".utf8))
+        let blockedStore = MemoryStore(storageDirectory: blockedStoragePath)
+        blockedStore.add("保存失敗を検出するテスト")
+        precondition(
+            blockedStore.persistenceErrorMessage != nil,
+            "Memory storage failure was not surfaced"
+        )
+        precondition(
+            blockedStore.persistenceErrorMessage?.contains("保存") == true,
+            "Memory storage error did not provide actionable context"
+        )
+
+        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 48) assertions")
     }
 }
