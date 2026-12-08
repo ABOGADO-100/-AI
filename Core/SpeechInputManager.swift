@@ -106,12 +106,14 @@ final class SpeechInputManager: NSObject, ObservableObject {
 
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
+                    guard let self, self.speakerSessionID == sessionID else { return }
+
                     if let result {
-                        self?.transcript = result.bestTranscription.formattedString
+                        self.transcript = result.bestTranscription.formattedString
                     }
                     if error != nil {
-                        self?.errorMessage = "音声認識が中断されました。"
-                        self?.stopListening()
+                        self.errorMessage = "音声認識が中断されました。"
+                        self.stopListening()
                     }
                 }
             }
