@@ -8,10 +8,25 @@ enum AIConversationScope: Hashable, Sendable {
 @MainActor
 protocol LocalAIEngine {
     func generateResponse(for input: String, scope: AIConversationScope) async -> String
+    func summarizeSearchResults(
+        query: String,
+        results: [OnlineSearchResult],
+        scope: AIConversationScope
+    ) async -> String?
     func resetConversation(for scope: AIConversationScope)
 }
 
 extension LocalAIEngine {
+    /// Engines without a generative model can leave search results unsummarized.
+    /// The caller will still show the original result snippets and source links.
+    func summarizeSearchResults(
+        query: String,
+        results: [OnlineSearchResult],
+        scope: AIConversationScope
+    ) async -> String? {
+        nil
+    }
+
     func resetConversation(for scope: AIConversationScope) {}
 }
 
