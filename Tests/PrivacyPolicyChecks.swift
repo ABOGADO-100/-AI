@@ -334,9 +334,18 @@ struct PrivacyPolicyChecks {
         precondition(dedupStore.mediumTermMemories.count == 1, "Punctuation variant created a duplicate medium-term memory")
         precondition(dedupStore.mediumTermMemories[0].useCount == 1, "Medium-term duplicate usage was not updated")
         dedupStore.add("別の記憶")
+        guard let otherMemory = dedupStore.memories.first(where: { $0.text == "別の記憶" }) else {
+            preconditionFailure("The second memory was not stored")
+        }
         precondition(
-            !dedupStore.update(id: dedupID, to: "岩手県の地域活性化に関心がある"),
+            !dedupStore.update(id: otherMemory.id, to: "岩手県の地域活性化に関心がある"),
             "Memory update accepted a punctuation-normalized duplicate"
+        )
+        let mediumTermUseCount = dedupStore.mediumTermMemories[0].useCount
+        _ = dedupStore.mediumTermContext(limit: 1)
+        precondition(
+            dedupStore.mediumTermMemories[0].useCount == mediumTermUseCount + 1,
+            "Using a medium-term memory did not update its usage metadata"
         )
         dedupStore.forget("岩手県の地域活性化に関心がある。")
         precondition(
