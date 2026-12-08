@@ -41,6 +41,31 @@ struct PrivacyPolicyChecks {
             )
         }
 
+        precondition(
+            STLASecurityPolicy.canGrantAdministratorAccess(
+                deviceOwnerVerified: true, administratorVoiceMatched: true
+            ),
+            "Both administrator authentication factors should grant access"
+        )
+        precondition(
+            !STLASecurityPolicy.canGrantAdministratorAccess(
+                deviceOwnerVerified: false, administratorVoiceMatched: true
+            ),
+            "Voice match alone must not grant administrator access"
+        )
+        precondition(
+            !STLASecurityPolicy.canGrantAdministratorAccess(
+                deviceOwnerVerified: true, administratorVoiceMatched: false
+            ),
+            "Device-owner authentication alone must not grant administrator access"
+        )
+        precondition(
+            !STLASecurityPolicy.canGrantAdministratorAccess(
+                deviceOwnerVerified: false, administratorVoiceMatched: false
+            ),
+            "Unauthenticated users must not gain administrator access"
+        )
+
         let response = """
         一般向けの案内です。
         管理者情報はここに表示しません。
@@ -306,6 +331,6 @@ struct PrivacyPolicyChecks {
             "Memory storage error did not provide actionable context"
         )
 
-        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 49) assertions")
+        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 53) assertions")
     }
 }
