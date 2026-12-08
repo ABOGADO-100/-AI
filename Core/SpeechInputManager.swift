@@ -16,10 +16,11 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var speakerWindowHandler: (@MainActor ([Float], Double) -> SpeakerRecognition)?
     private var speakerWindowCollector: VoiceWindowCollector?
     private var inputTapInstalled = false
+    private var audioSessionActivated = false
     private var speakerSessionID: UUID?
     private var speakerWindowResults: [SpeakerRecognition] = []
 
-    private let speakerWindowDuration: TimeInterval = 2.5
+    private let speakerWindowDuration: TimeInterval = 1.5
     private let maximumStoredWindows = 20
 
     override init() {
@@ -64,6 +65,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
         do {
             try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
             try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+            audioSessionActivated = true
 
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
@@ -156,7 +158,10 @@ final class SpeechInputManager: NSObject, ObservableObject {
         }
         recognitionTask?.cancel()
         recognitionTask = nil
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if audioSessionActivated {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            audioSessionActivated = false
+        }
     }
 
     /// Discards in-flight speech and transcript data when the conversation
