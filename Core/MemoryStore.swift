@@ -83,7 +83,7 @@ final class MemoryStore: ObservableObject {
                 useCount: existing.useCount + 1
             )
         } else {
-            memories.append(Memory(text: value, kind: kind))
+            memories.append(Memory(text: value, kind: kind, createdAt: now()))
         }
 
         memories = Array(memories.sorted { $0.createdAt < $1.createdAt }.suffix(200))
@@ -207,7 +207,7 @@ final class MemoryStore: ObservableObject {
                 useCount: existing.useCount + 1
             )
         } else {
-            mediumTermMemories.append(Memory(text: value, kind: kind))
+            mediumTermMemories.append(Memory(text: value, kind: kind, createdAt: now()))
         }
 
         mediumTermMemories = Array(
@@ -220,9 +220,9 @@ final class MemoryStore: ObservableObject {
 
     func mediumTermContext(limit: Int = 12) -> String {
         pruneMediumTerm()
-        return rankedMemories(from: mediumTermMemories, limit: limit)
-            .map { "- [中期] \($0.text)" }
-            .joined(separator: "\n")
+        let selected = rankedMemories(from: mediumTermMemories, limit: limit)
+        markUsed(texts: selected.map(\.text))
+        return selected.map { "- [中期] \($0.text)" }.joined(separator: "\n")
     }
 
     func dailyMediumTermContext(now: Date = .now, calendar: Calendar = .current) -> String {
@@ -250,15 +250,15 @@ final class MemoryStore: ObservableObject {
     }
 
     func context(limit: Int = 12) -> String {
-        rankedMemories(limit: limit)
-            .map { "- [\($0.kind.rawValue)] \($0.text)" }
-            .joined(separator: "\n")
+        let selected = rankedMemories(limit: limit)
+        markUsed(texts: selected.map(\.text))
+        return selected.map { "- [\($0.kind.rawValue)] \($0.text)" }.joined(separator: "\n")
     }
 
     func humorContext(limit: Int = 16) -> String {
-        rankedMemories(limit: limit, kinds: [.humor])
-            .map { "- \($0.text)" }
-            .joined(separator: "\n")
+        let selected = rankedMemories(limit: limit, kinds: [.humor])
+        markUsed(texts: selected.map(\.text))
+        return selected.map { "- \($0.text)" }.joined(separator: "\n")
     }
 
     func markUsed(texts: [String]) {
