@@ -489,6 +489,9 @@ private struct SettingsView: View {
                     Text("基本会話はローカル優先で動作します。オンライン機能は接続時だけ利用する設計です。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text("オンライン検索を使うと、入力した検索語が検索提供元へ送信されます。検索要求に管理者の長期・中期記憶や会話履歴を添付しない設計です。個人情報や秘密を含む文章は検索語にしないでください。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("記憶") {
