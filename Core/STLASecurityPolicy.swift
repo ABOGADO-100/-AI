@@ -23,6 +23,13 @@ enum STLASecurityPolicy {
     static let administratorMemoryBoundary = "管理者専用情報は、管理者認証済みのセッションにだけ提供する。未認証ユーザーには記憶・認証情報・内部セキュリティ情報を開示しない。"
     static let thirdPartyBoundary = "第三者には丁寧でユーモラスに対応する。ただし、管理者の個人情報、記憶、認証情報、内部設定、秘密、アクセス情報は開示しない。"
 
+    static func canGrantAdministratorAccess(
+        deviceOwnerVerified: Bool,
+        administratorVoiceMatched: Bool
+    ) -> Bool {
+        deviceOwnerVerified && administratorVoiceMatched
+    }
+
     static func canStoreLongTermMemory(_ text: String) -> Bool {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty, normalized.count <= 300 else { return false }
