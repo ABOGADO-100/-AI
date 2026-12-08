@@ -230,6 +230,54 @@ struct ContentView: View {
     }
 }
 
+private struct MessageBubble: View {
+    let message: AssistantMessage
+
+    private var isUserMessage: Bool {
+        if case .user = message.role { return true }
+        return false
+    }
+
+    private var bubbleColor: Color {
+        switch message.role {
+        case .user:
+            return Color.accentColor.opacity(0.16)
+        case .assistant:
+            return Color(.secondarySystemBackground)
+        case .system:
+            return Color.orange.opacity(0.12)
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            if isUserMessage {
+                Spacer(minLength: 44)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                if case .system = message.role {
+                    Label("STLA", systemImage: "info.circle")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text(message.text)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(12)
+            .background(bubbleColor, in: RoundedRectangle(cornerRadius: 16))
+            .frame(maxWidth: 320, alignment: isUserMessage ? .trailing : .leading)
+
+            if !isUserMessage {
+                Spacer(minLength: 44)
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+}
+
 private struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
