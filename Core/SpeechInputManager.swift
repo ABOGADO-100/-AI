@@ -15,6 +15,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var recognizer: SFSpeechRecognizer?
     private var speakerWindowHandler: (@MainActor ([Float], Double) -> SpeakerRecognition)?
     private var speakerWindowCollector: VoiceWindowCollector?
+    private var inputTapInstalled = false
     private var speakerSessionID: UUID?
     private var speakerWindowResults: [SpeakerRecognition] = []
 
@@ -100,9 +101,10 @@ final class SpeechInputManager: NSObject, ObservableObject {
                 }
             }
 
+            inputTapInstalled = true
             recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
                 Task { @MainActor in
-                    guard let self, self.speakerSessionID == sessionID else { return }
+                    guard let self, self.speakerSessionID == sessionID, self.isListening else { return }
 
                     if let result {
                         self.transcript = result.bestTranscription.formattedString
@@ -119,37 +121,48 @@ final class SpeechInputManager: NSObject, ObservableObject {
             isListening = true
         } catch {
             errorMessage = error.localizedDescription
-            stopListening()
+            isListening = false
+            stopAudioCapture()
+            speakerSessionID = nil
+            speakerWindowCollector?.clear()
+            speakerWindowCollector = nil
+            speakerWindowHandler = nil
+            speakerWindowResults.removeAll(keepingCapacity: false)
+            sessionSpeakerRecognition = .ambiguous
         }
     }
 
     func stopListening() {
-        guard isListening || audioEngine.isRunning else { return }
-
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
-        recognitionTask?.cancel()
-        recognitionTask = nil
         isListening = false
+        stopAudioCapture()
 
         // Discard any incomplete sample window. Only complete windows are used
         // for recognition so short or mixed speech is treated conservatively.
         speakerWindowCollector?.clear()
         speakerWindowCollector = nil
 
-        // Keep the handler until the next session starts so already queued
-        // complete windows can finish their local classification.
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Keep the handler and session identifier until queued complete windows
+        // have finished their local classification.
         updateSpeakerRecognitionSummary()
+    }
+
+    private func stopAudioCapture() {
+        if audioEngine.isRunning {
+            audioEngine.stop()
+        }
+        if inputTapInstalled {
+            audioEngine.inputNode.removeTap(onBus: 0)
+            inputTapInstalled = false
+        }
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     /// Discards in-flight speech and transcript data when the conversation
     /// changes identity scope. Queued recognition windows are invalidated.
     func discardCurrentSession() {
-        if isListening || audioEngine.isRunning {
-            stopListening()
-        }
-
+        stopListening()
         speakerSessionID = nil
         recognitionTask?.cancel()
         recognitionTask = nil
