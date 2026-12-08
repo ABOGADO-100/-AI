@@ -6,6 +6,10 @@ enum STLASecurityPolicy {
     private static let phonePattern = #"(?<!\d)(?:0\d{1,4}[- ]?\d{1,4}[- ]?\d{3,4})(?!\d)"#
     private static let paymentCardPattern = #"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"#
     private static let bearerTokenPattern = #"(?i)(?<![A-Z0-9])Bearer\s+[A-Z0-9._~+/-]{12,}(?![A-Z0-9])"#
+    private static let credentialAssignmentPatterns = [
+        #"(?i)\b(?:password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|authorization|secret(?:[_ -]?key)?)\s*[:=]\s*[^\s,;]+"#,
+        #"(?:パスワード|APIキー|アクセストークン|認証トークン|秘密鍵|認証コード|ワンタイムコード)\s*[:：]\s*[^\s、,;]+"#
+    ]
 
     private static let blockedMemoryTerms = [
         "password", "passwd", "パスワード",
@@ -63,6 +67,8 @@ enum STLASecurityPolicy {
                 paymentCardPattern,
                 bearerTokenPattern
             ].contains { pattern in
+                line.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+            } || credentialAssignmentPatterns.contains { pattern in
                 line.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
             }
             return !containsSensitiveTerm && !containsSensitivePattern
