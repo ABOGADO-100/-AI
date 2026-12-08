@@ -514,6 +514,10 @@ private struct SettingsView: View {
     @State private var learningRuleDraft = ""
     @State private var learningRuleKind: AdaptiveLearningStore.RuleKind = .preference
     @State private var learningStatusMessage: String?
+    @State private var personalityDraftTraits = PersonalityProfileStore.Traits.baseline
+    @State private var personalityProposalReason = ""
+    @State private var personalityStatusMessage: String?
+    @State private var confirmsPersonalityReset = false
 
     private static func timeToday(minutes: Int) -> Date {
         Calendar.current.date(
@@ -598,6 +602,131 @@ private struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("人格・自己改善") {
+                    if assistant.administratorAuthenticator.isAuthenticated {
+                        Text("ストラの名前・一人称・誠実さ・安全・認証・プライバシーの原則は固定されています。ここでは会話表現だけを調整できます。変更は提案として保存され、管理者が承認するまで反映されません。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        LabeledContent(
+                            "承認済みの人格調整",
+                            value: "\(assistant.personalityProfileStore.approvedAdjustmentCount)回"
+                        )
+                        LabeledContent(
+                            "却下された人格調整",
+                            value: "\(assistant.personalityProfileStore.rejectedAdjustmentCount)回"
+                        )
+
+                        if let proposal = assistant.personalityProfileStore.pendingProposal {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("承認待ちの変更案")
+                                    .font(.headline)
+                                Text(proposal.reason)
+                                    .font(.subheadline)
+                                Text("ユーモア: \(Int((proposal.proposedTraits.humor * 100).rounded()))% / 説明量: \(Int((proposal.proposedTraits.detailLevel * 100).rounded()))%")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text("現在の人格はまだ変更されていません。")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack {
+                                    Button("この変更案を承認") {
+                                        let succeeded = assistant.personalityProfileStore.approveProposal(
+                                            id: proposal.id,
+                                            isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                                        )
+                                        if succeeded {
+                                            personalityDraftTraits = assistant.personalityProfileStore.traits
+                                            personalityProposalReason = ""
+                                            personalityStatusMessage = "人格の調整を承認し、端末内に保存しました。"
+                                        } else {
+                                            personalityStatusMessage = "人格の変更を保存できませんでした。"
+                                        }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+
+                                    Button("却下", role: .destructive) {
+                                        let succeeded = assistant.personalityProfileStore.rejectProposal(
+                                            id: proposal.id,
+                                            isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                                        )
+                                        personalityStatusMessage = succeeded
+                                            ? "変更案を却下しました。現在の人格は維持されます。"
+                                            : "変更案を却下できませんでした。"
+                                        personalityDraftTraits = assistant.personalityProfileStore.traits
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                        } else {
+                            Text("表現の調整案")
+                                .font(.headline)
+                            Group {
+                                Text("親しみやすさ: \(Int((personalityDraftTraits.warmth * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.warmth, in: 0...1, step: 0.05)
+
+                                Text("ユーモア: \(Int((personalityDraftTraits.humor * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.humor, in: 0...1, step: 0.05)
+
+                                Text("丁寧さ: \(Int((personalityDraftTraits.formality * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.formality, in: 0...1, step: 0.05)
+
+                                Text("好奇心: \(Int((personalityDraftTraits.curiosity * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.curiosity, in: 0...1, step: 0.05)
+
+                                Text("自発性: \(Int((personalityDraftTraits.initiative * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.initiative, in: 0...1, step: 0.05)
+
+                                Text("説明量: \(Int((personalityDraftTraits.detailLevel * 100).rounded()))%")
+                                Slider(value: $personalityDraftTraits.detailLevel, in: 0...1, step: 0.05)
+                            }
+                            .font(.subheadline)
+
+                            TextField("変更理由（例：説明を詳しくする）", text: $personalityProposalReason, axis: .vertical)
+                                .lineLimit(2...3)
+
+                            Button("人格の変更案を作成") {
+                                let proposalID = assistant.personalityProfileStore.proposeAdjustment(
+                                    reason: personalityProposalReason,
+                                    proposedTraits: personalityDraftTraits,
+                                    isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                                )
+                                personalityStatusMessage = proposalID == nil
+                                    ? "変更案を作成できませんでした。理由・認証状態・保存領域を確認してください。"
+                                    : "変更案を保存しました。承認するまでは現在の人格は変わりません。"
+                            }
+                            .disabled(
+                                personalityProposalReason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || personalityDraftTraits.clamped() == assistant.personalityProfileStore.traits
+                            )
+                        }
+
+                        Button("人格を初期設定に戻す", role: .destructive) {
+                            confirmsPersonalityReset = true
+                        }
+                        .disabled(
+                            assistant.personalityProfileStore.traits == PersonalityProfileStore.Traits.baseline
+                            && assistant.personalityProfileStore.pendingProposal == nil
+                        )
+
+                        if let persistenceError = assistant.personalityProfileStore.persistenceErrorMessage {
+                            Label(persistenceError, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    } else {
+                        Text("管理者認証後に、ストラの会話表現の調整と変更案の承認を行えます。名前・基本人格・安全原則は常に固定されています。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let personalityStatusMessage {
+                        Text(personalityStatusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("自己学習・深層学習") {
                     if assistant.administratorAuthenticator.isAuthenticated {
                         Toggle(
@@ -673,6 +802,11 @@ private struct SettingsView: View {
                         LabeledContent("役に立った評価", value: "\(assistant.adaptiveLearningStore.helpfulFeedbackCount)件")
                         LabeledContent("改善が必要な評価", value: "\(assistant.adaptiveLearningStore.unhelpfulFeedbackCount)件")
                         LabeledContent("ニューラル学習サンプル", value: "\(assistant.adaptiveLearningStore.networkTrainingSampleCount)件")
+                        LabeledContent("保留検証データ", value: "\(assistant.adaptiveLearningStore.validationSampleCount)件")
+                        LabeledContent("性能悪化時の復元", value: "\(assistant.adaptiveLearningStore.rollbackCount)回")
+                        Text(assistant.adaptiveLearningStore.selfEvaluationSummary())
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
 
                         ForEach(assistant.adaptiveLearningStore.rules) { rule in
                             VStack(alignment: .leading, spacing: 4) {
@@ -839,6 +973,8 @@ private struct SettingsView: View {
                 }
             }
             .onAppear {
+                personalityDraftTraits = assistant.personalityProfileStore.pendingProposal?.proposedTraits
+                    ?? assistant.personalityProfileStore.traits
                 if assistant.voiceManager.contextSettings.locationAwarenessEnabled {
                     assistant.voiceManager.requestLocationPermissionIfNeeded()
                 }
@@ -856,6 +992,27 @@ private struct SettingsView: View {
                 Button("キャンセル", role: .cancel) { }
             } message: {
                 Text("登録済み学習メモと評価傾向を削除します。長期・中期記憶は削除されません。")
+            }
+            .confirmationDialog(
+                "ストラの人格設定を初期状態に戻しますか？",
+                isPresented: $confirmsPersonalityReset,
+                titleVisibility: .visible
+            ) {
+                Button("初期設定に戻す", role: .destructive) {
+                    let succeeded = assistant.personalityProfileStore.restoreDefaults(
+                        isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                    )
+                    if succeeded {
+                        personalityDraftTraits = assistant.personalityProfileStore.traits
+                        personalityProposalReason = ""
+                        personalityStatusMessage = "人格を初期設定に戻しました。"
+                    } else {
+                        personalityStatusMessage = "人格を初期設定に戻せませんでした。"
+                    }
+                }
+                Button("キャンセル", role: .cancel) { }
+            } message: {
+                Text("承認済みの会話表現を初期状態へ戻し、保留中の変更案を破棄します。名前・安全原則などの固定ルールは変わりません。")
             }
             .alert("すべての記憶を削除しますか？", isPresented: $confirmsMemoryDeletion) {
                 Button("削除", role: .destructive) {
