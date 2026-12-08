@@ -33,11 +33,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
             }
         }
 
-        let microphoneAuthorized = await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { granted in
-                continuation.resume(returning: granted)
-            }
-        }
+        let microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
 
         return speechAuthorized && microphoneAuthorized
     }
