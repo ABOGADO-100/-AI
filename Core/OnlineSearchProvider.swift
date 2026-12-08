@@ -22,13 +22,15 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
     }
 
     func search(query: String) async throws -> [OnlineSearchResult] {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return []
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedQuery.isEmpty else { return [] }
+        guard normalizedQuery.count <= 300 else {
+            throw URLError(.dataLengthExceedsMaximum)
         }
 
         var components = URLComponents(string: "https://api.duckduckgo.com/")
         components?.queryItems = [
-            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "q", value: normalizedQuery),
             URLQueryItem(name: "format", value: "json"),
             URLQueryItem(name: "no_html", value: "1"),
             URLQueryItem(name: "skip_disambig", value: "1")
@@ -46,7 +48,8 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
         let (data, response) = try await session.data(for: request)
 
         guard let http = response as? HTTPURLResponse,
-              200..<300 ~= http.statusCode else {
+              200..<300 ~= http.statusCode,
+              data.count <= 1_000_000 else {
             throw URLError(.badServerResponse)
         }
 
@@ -57,9 +60,9 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
             results.append(
                 OnlineSearchResult(
                     id: "abstract",
-                    title: decoded.Heading.isEmpty ? query : decoded.Heading,
-                    snippet: decoded.AbstractText,
-                    url: URL(string: decoded.AbstractURL)
+                    title: String((decoded.Heading.isEmpty ? normalizedQuery : decoded.Heading).prefix(160)),
+                    snippet: String(decoded.AbstractText.prefix(1_000)),
+                    url: PromptInjectionPolicy.safeHTTPSURL(URL(string: decoded.AbstractURL))
                 )
             )
         }
@@ -86,12 +89,15 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
 
             func asResult(index: Int) -> OnlineSearchResult? {
                 if let text = Text, !text.isEmpty {
-                    let title = text.components(separatedBy: " - ").first ?? text
+                    let title = String((text.components(separatedBy: " - ").first ?? text).prefix(160))
+                    let safeURL = FirstURL.flatMap { rawURL -> URL? in
+                        PromptInjectionPolicy.safeHTTPSURL(URL(string: rawURL))
+                    }
                     return OnlineSearchResult(
-                        id: "topic-\(index)-\(text.hashValue)",
+                        id: "topic-\(index)",
                         title: title,
-                        snippet: text,
-                        url: FirstURL.flatMap(URL.init(string:))
+                        snippet: String(text.prefix(1_000)),
+                        url: safeURL
                     )
                 }
 
@@ -190,14 +196,6 @@ enum OnlineSearchFormatter {
     }
 
     private static func validatedSourceURL(_ url: URL?) -> String? {
-        guard let url,
-              let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http",
-              let host = url.host, !host.isEmpty,
-              url.user == nil,
-              url.password == nil else {
-            return nil
-        }
-        return url.absoluteString
+        PromptInjectionPolicy.safeHTTPSURLString(url)
     }
 }

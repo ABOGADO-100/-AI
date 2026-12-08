@@ -381,7 +381,12 @@ final class AssistantViewModel: ObservableObject {
                 contextSections.append("ミニゲーム状態:\n\(gameDirective)")
             }
             if isDailyRecapRequest && companionPreferences.dailyRecapEnabled && isAdministrator {
-                let trendContext = SocialFeedMonitor.shared.context()
+                let rawTrendContext = SocialFeedMonitor.shared.context()
+                let trendContext = rawTrendContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                    rawTrendContext,
+                    source: "公開トレンド情報",
+                    maxCharacters: 3_000
+                )
                 contextSections.append("""
                 今日の振り返り依頼です。今日の日付は \(Date.now.formatted(date: .long, time: .omitted)) です。次の「今日の日付が付いた記憶」に記録された内容だけを今日の出来事として扱ってください。過去14日間の他の日の記憶や、トレンド情報を今日の出来事に混ぜないでください。記憶にない出来事や予定を作り上げず、記録がなければ「今日の会話記録はありません」と明記してください。話題、進んだこと、未完了のこと、明日への小さな提案を分けてください。
                 今日の日付が付いた記憶:
@@ -391,7 +396,12 @@ final class AssistantViewModel: ObservableObject {
                 """)
             }
             if isDiscoveryRequest {
-                let trendContext = isAdministrator ? SocialFeedMonitor.shared.context() : ""
+                let rawTrendContext = isAdministrator ? SocialFeedMonitor.shared.context() : ""
+                let trendContext = rawTrendContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                    rawTrendContext,
+                    source: "公開トレンド情報",
+                    maxCharacters: 3_000
+                )
                 contextSections.append("""
                 雑学・興味発見モードです。短く意外性のある話題を1つ選び、押しつけず会話を広げてください。公開トレンド情報を利用する場合は、古い可能性や出典の限界を明示してください。
                 \(trendContext)

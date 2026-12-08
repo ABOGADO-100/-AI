@@ -548,7 +548,7 @@ private struct SettingsView: View {
                         .foregroundStyle(.secondary)
 
                     Toggle(
-                        "公共の場所では音声を控える（手動）",
+                        "駅・車内・人の多い場所では音声を控える（手動）",
                         isOn: $assistant.voiceManager.contextSettings.publicPlaceQuietMode
                     )
 
@@ -579,7 +579,7 @@ private struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Text("公共施設・駅・車内にいることを位置情報だけで確実に判定することはできません。必要に応じて手動静音を有効にしてください。")
+                    Text("移動速度が一定以上なら音声を自動で控えます。駅ホームや線路の近さはGPSだけでは正確に判定できないため、停車中や駅周辺では上の手動静音を有効にしてください。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

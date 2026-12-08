@@ -55,6 +55,7 @@ final class AppleFoundationLocalAIEngine: LocalAIEngine {
         - 通常会話では日本語で応答します。
         - open_stla_settings ツールは、ユーザーがSTLAの設定を開くよう明確に頼んだ場合だけ使用します。
         - 無関係な依頼にツールを使用しません。
+        \(PromptInjectionPolicy.modelInstructions)
         """
         self.instructions = instructions
     }
@@ -76,12 +77,17 @@ final class AppleFoundationLocalAIEngine: LocalAIEngine {
     ) async -> String? {
         guard !results.isEmpty else { return nil }
 
-        let evidence = results.prefix(5).enumerated().map { index, result in
+        let rawEvidence = results.prefix(5).enumerated().map { index, result in
             let title = String(result.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
             let snippet = String(result.snippet.trimmingCharacters(in: .whitespacesAndNewlines).prefix(900))
-            let sourceURL = result.url?.absoluteString ?? "URLなし"
+            let sourceURL = PromptInjectionPolicy.safeHTTPSURLString(result.url) ?? "安全なHTTPS URLなし"
             return "[\(index + 1)] \(title)\n\(snippet)\nURL: \(sourceURL)"
         }.joined(separator: "\n\n")
+        let evidence = PromptInjectionPolicy.wrapExternalData(
+            rawEvidence,
+            source: "Web検索結果",
+            maxCharacters: 6_000
+        )
 
         let prompt = """
         ユーザーが明示的に依頼したWeb検索の結果を、日本語で簡潔に整理してください。
