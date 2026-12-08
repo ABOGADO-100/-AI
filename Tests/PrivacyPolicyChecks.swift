@@ -209,6 +209,63 @@ struct PrivacyPolicyChecks {
             "Proactive speech interrupted active microphone input"
         )
 
+        // Explicit situation assessment: every suppression has a stable reason.
+        let decisionBase: (Bool, Bool, Bool, Bool, Bool, Bool, Double?, Date?, Bool, Date) -> SpeechContextPolicy.ProactiveSpeechDecision = {
+            foreground, listening, voice, schoolQuiet, manualQuiet, locationEnabled, speed, timestamp, network, now in
+            SpeechContextPolicy.assessProactiveSpeech(
+                appIsForeground: foreground,
+                isListening: listening,
+                voiceEnabled: voice,
+                schoolQuietHours: schoolQuiet,
+                manualQuietMode: manualQuiet,
+                locationAwarenessEnabled: locationEnabled,
+                speed: speed,
+                locationTimestamp: timestamp,
+                networkAvailable: network,
+                now: now
+            )
+        }
+        precondition(
+            decisionBase(true, false, true, false, false, false, nil, nil, true, nowForSpeech) == .allow,
+            "A safe foreground situation was not allowed"
+        )
+        precondition(
+            decisionBase(false, false, true, false, false, false, nil, nil, true, nowForSpeech) == .appNotForeground,
+            "Background situation did not return its explicit reason"
+        )
+        precondition(
+            decisionBase(true, false, true, false, true, false, nil, nil, true, nowForSpeech) == .manualQuietMode,
+            "Manual quiet mode did not take priority"
+        )
+        precondition(
+            decisionBase(true, false, true, true, false, false, nil, nil, true, nowForSpeech) == .schoolQuietHours,
+            "School quiet hours did not suppress proactive speech"
+        )
+        precondition(
+            decisionBase(true, true, true, false, false, false, nil, nil, true, nowForSpeech) == .microphoneInUse,
+            "Active microphone use did not suppress proactive speech"
+        )
+        precondition(
+            decisionBase(true, false, true, false, false, true, nil, nil, true, nowForSpeech) == .locationUnavailable,
+            "Unknown location did not defer proactive speech"
+        )
+        precondition(
+            decisionBase(true, false, true, false, false, true, 2.2, freshLocationTime, true, nowForSpeech) == .moving,
+            "Fresh movement data did not suppress proactive speech"
+        )
+        precondition(
+            decisionBase(true, false, true, false, false, true, 12, freshLocationTime, false, nowForSpeech) == .moving,
+            "Fast travel was not conservatively classified as movement"
+        )
+        precondition(
+            decisionBase(true, false, true, false, false, true, 0.5, freshLocationTime, false, nowForSpeech) == .allow,
+            "Stationary offline use was incorrectly blocked"
+        )
+        precondition(
+            decisionBase(true, false, false, false, false, false, nil, nil, true, nowForSpeech) == .voiceDisabled,
+            "Disabled voice did not return its explicit reason"
+        )
+
         // A cancelled or superseded asynchronous response must never publish.
         let currentResponseID = UUID()
         let staleResponseID = UUID()
