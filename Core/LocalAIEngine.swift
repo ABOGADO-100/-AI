@@ -156,7 +156,7 @@ final class DemoLocalAIEngine: LocalAIEngine {
                 return "ヒント：その人の髪型に注目してください。"
             }
             return "なるほど。答えはまだ秘密です。もう一つ質問してみてください。「ヒント」でも進められます。"
-        case .quiz(index: _), .none:
+        case .none:
             return "ゲームの状態を確認できませんでした。「クイズ開始」「しりとりしよう」などで新しく始められます。"
         }
     }
