@@ -128,6 +128,18 @@ final class AdaptiveLearningStore: ObservableObject {
         }
     }
 
+    /// Numeric-only held-out examples. Original prompts and responses are never stored.
+    private struct ValidationSample: Codable {
+        let features: [Double]
+        let label: Double
+
+        var isValid: Bool {
+            features.count == 5
+                && features.allSatisfy { $0.isFinite && $0 >= 0 && $0 <= 1 }
+                && (label == 0 || label == 1)
+        }
+    }
+
     private struct PersistedState: Codable {
         var rules: [Rule] = []
         var helpfulFeedbackCount = 0
@@ -135,6 +147,11 @@ final class AdaptiveLearningStore: ObservableObject {
         var helpfulResponseCharacters = 0
         var unhelpfulResponseCharacters = 0
         var preferenceNetwork = PreferenceNetwork()
+        var bestPreferenceNetwork = PreferenceNetwork()
+        var validationSamples: [ValidationSample] = []
+        var bestValidationLoss: Double?
+        var latestValidationLoss: Double?
+        var rollbackCount = 0
 
         private enum CodingKeys: String, CodingKey {
             case rules
@@ -143,6 +160,11 @@ final class AdaptiveLearningStore: ObservableObject {
             case helpfulResponseCharacters
             case unhelpfulResponseCharacters
             case preferenceNetwork
+            case bestPreferenceNetwork
+            case validationSamples
+            case bestValidationLoss
+            case latestValidationLoss
+            case rollbackCount
         }
 
         init() { }
@@ -154,8 +176,28 @@ final class AdaptiveLearningStore: ObservableObject {
             unhelpfulFeedbackCount = try container.decodeIfPresent(Int.self, forKey: .unhelpfulFeedbackCount) ?? 0
             helpfulResponseCharacters = try container.decodeIfPresent(Int.self, forKey: .helpfulResponseCharacters) ?? 0
             unhelpfulResponseCharacters = try container.decodeIfPresent(Int.self, forKey: .unhelpfulResponseCharacters) ?? 0
-            preferenceNetwork = try container.decodeIfPresent(PreferenceNetwork.self, forKey: .preferenceNetwork)
-                ?? PreferenceNetwork()
+            let loadedNetwork = try container.decodeIfPresent(
+                PreferenceNetwork.self,
+                forKey: .preferenceNetwork
+            ) ?? PreferenceNetwork()
+            preferenceNetwork = loadedNetwork
+            bestPreferenceNetwork = try container.decodeIfPresent(
+                PreferenceNetwork.self,
+                forKey: .bestPreferenceNetwork
+            ) ?? loadedNetwork
+            validationSamples = (try container.decodeIfPresent(
+                [ValidationSample].self,
+                forKey: .validationSamples
+            ) ?? []).filter(\.isValid).suffix(40).map { $0 }
+            bestValidationLoss = try container.decodeIfPresent(Double.self, forKey: .bestValidationLoss)
+            latestValidationLoss = try container.decodeIfPresent(Double.self, forKey: .latestValidationLoss)
+            rollbackCount = max(0, try container.decodeIfPresent(Int.self, forKey: .rollbackCount) ?? 0)
+            if bestValidationLoss?.isFinite == false || bestValidationLoss ?? 0 < 0 {
+                bestValidationLoss = nil
+            }
+            if latestValidationLoss?.isFinite == false || latestValidationLoss ?? 0 < 0 {
+                latestValidationLoss = nil
+            }
         }
     }
 
@@ -163,11 +205,18 @@ final class AdaptiveLearningStore: ObservableObject {
     @Published private(set) var helpfulFeedbackCount = 0
     @Published private(set) var unhelpfulFeedbackCount = 0
     @Published private(set) var networkTrainingSampleCount = 0
+    @Published private(set) var validationSampleCount = 0
+    @Published private(set) var rollbackCount = 0
+    @Published private(set) var bestValidationLoss: Double?
+    @Published private(set) var latestValidationLoss: Double?
     @Published private(set) var persistenceErrorMessage: String?
 
     private let fileURL: URL
     private let now: () -> Date
     private let maximumRules = 60
+    private let maximumValidationSamples = 40
+    private let validationInterval = 5
+    private let rollbackLossTolerance = 0.08
     private var persistenceState = PersistedState()
 
     convenience init() {
@@ -250,10 +299,24 @@ final class AdaptiveLearningStore: ObservableObject {
         }
 
         let features = Self.features(inputLength: inputLength, responseText: responseText)
-        persistenceState.preferenceNetwork.train(
-            features: features,
-            label: isHelpful ? 1.0 : 0.0
-        )
+        let label = isHelpful ? 1.0 : 0.0
+        let nextEvent = persistenceState.helpfulFeedbackCount
+            + persistenceState.unhelpfulFeedbackCount
+
+        // Every fifth example is held out and never used for gradient updates.
+        // Only five normalized numeric features and the binary rating are retained.
+        if nextEvent.isMultiple(of: validationInterval) {
+            persistenceState.validationSamples.append(
+                ValidationSample(features: features, label: label)
+            )
+            persistenceState.validationSamples = Array(
+                persistenceState.validationSamples.suffix(maximumValidationSamples)
+            )
+        } else {
+            persistenceState.preferenceNetwork.train(features: features, label: label)
+        }
+
+        evaluateCandidateAndRollbackIfNeeded()
         publishState()
         persist()
     }
@@ -262,6 +325,33 @@ final class AdaptiveLearningStore: ObservableObject {
         persistenceState = PersistedState()
         publishState()
         persist()
+    }
+
+    /// Summarizes only aggregate metrics; it contains no private prompt or response text.
+    func selfEvaluationSummary() -> String {
+        let validationStatus: String
+        if let latestValidationLoss {
+            validationStatus = String(
+                format: "最新の検証損失: %.4f（低いほど、この保留データ上の予測誤差が小さい指標です）",
+                latestValidationLoss
+            )
+        } else {
+            validationStatus = "検証データがまだ不足しています。正例・負例を含む複数の評価が集まるまで性能を断定しません。"
+        }
+
+        let bestStatus = bestValidationLoss.map {
+            String(format: "最良検証損失: %.4f", $0)
+        } ?? "最良モデルの検証記録はまだありません。"
+
+        return """
+        小型ニューラルモデルの学習用サンプル数: \(networkTrainingSampleCount)
+        保留検証サンプル数: \(validationSampleCount)
+        \(validationStatus)
+        \(bestStatus)
+        性能悪化時の復元回数: \(rollbackCount)
+        保存した学習データは数値特徴と評価ラベルのみで、会話本文は含みません。
+        この検証値は回答の正確性全体やユーザー満足度を保証するものではありません。
+        """
     }
 
     /// Personalization context is deliberately scoped by the caller to the
@@ -319,6 +409,47 @@ final class AdaptiveLearningStore: ObservableObject {
 
         guard let selected = ranked.first else { return "" }
         return "端末内の小型ニューラル学習モデルは、過去の明示的な評価から今回の回答スタイルとして「\(selected.0)」を候補に選びました。これは参考予測であり、今回の依頼の指定、正確さ、安全性を必ず優先してください。"
+    }
+
+    private func validationLogLoss(for network: PreferenceNetwork) -> Double? {
+        let samples = persistenceState.validationSamples
+        guard samples.count >= 4,
+              samples.contains(where: { $0.label == 1 }),
+              samples.contains(where: { $0.label == 0 }) else {
+            return nil
+        }
+
+        let epsilon = 1e-7
+        let total = samples.reduce(0.0) { partial, sample in
+            let prediction = min(max(network.predict(features: sample.features), epsilon), 1 - epsilon)
+            let loss = sample.label == 1
+                ? -log(prediction)
+                : -log(1 - prediction)
+            return partial + loss
+        }
+        let meanLoss = total / Double(samples.count)
+        return meanLoss.isFinite ? meanLoss : nil
+    }
+
+    private func evaluateCandidateAndRollbackIfNeeded() {
+        guard let measuredLoss = validationLogLoss(for: persistenceState.preferenceNetwork) else {
+            return
+        }
+        persistenceState.latestValidationLoss = measuredLoss
+
+        guard let bestLoss = persistenceState.bestValidationLoss else {
+            persistenceState.bestValidationLoss = measuredLoss
+            persistenceState.bestPreferenceNetwork = persistenceState.preferenceNetwork
+            return
+        }
+
+        if measuredLoss + 0.005 < bestLoss {
+            persistenceState.bestValidationLoss = measuredLoss
+            persistenceState.bestPreferenceNetwork = persistenceState.preferenceNetwork
+        } else if measuredLoss > bestLoss + rollbackLossTolerance {
+            persistenceState.preferenceNetwork = persistenceState.bestPreferenceNetwork
+            persistenceState.rollbackCount += 1
+        }
     }
 
     private static func features(
@@ -381,6 +512,10 @@ final class AdaptiveLearningStore: ObservableObject {
         helpfulFeedbackCount = persistenceState.helpfulFeedbackCount
         unhelpfulFeedbackCount = persistenceState.unhelpfulFeedbackCount
         networkTrainingSampleCount = persistenceState.preferenceNetwork.sampleCount
+        validationSampleCount = persistenceState.validationSamples.count
+        rollbackCount = persistenceState.rollbackCount
+        bestValidationLoss = persistenceState.bestValidationLoss
+        latestValidationLoss = persistenceState.latestValidationLoss
     }
 
     private func persist() {
