@@ -691,6 +691,91 @@ struct PrivacyPolicyChecks {
             "Emergency mode did not override battery conservation"
         )
 
-        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, prompt-injection, and location-safety checks passed: \(cases.count + 105) assertions")
+        // Offline safety kit: validate private contacts and user-authored route notes.
+        precondition(
+            OfflineSafetyKitPolicy.normalizedContactName("  保護者  ") == "保護者",
+            "Emergency contact name was not normalized"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.normalizedContactName("   ") == nil,
+            "Empty emergency contact name was accepted"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.normalizedPhoneNumber("090-1234-5678") == "09012345678",
+            "Common Japanese phone number formatting was not normalized"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.normalizedPhoneNumber("+81 (90) 1234-5678") == "+819012345678",
+            "International phone number formatting was not normalized"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.normalizedPhoneNumber("tel:09012345678") == nil,
+            "Phone markup was accepted as a raw phone number"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.normalizedPhoneNumber("12345") == nil,
+            "An implausibly short phone number was accepted"
+        )
+        let safeEmergencyContact = OfflineSafetyKitPolicy.makeEmergencyContact(
+            name: "保護者",
+            phoneNumber: "090-1234-5678"
+        )!
+        precondition(
+            safeEmergencyContact.phoneNumber == "09012345678"
+                && safeEmergencyContact.phoneURL?.scheme == "tel",
+            "Emergency contact did not produce a normalized callable number"
+        )
+        precondition(
+            !OfflineSafetyKitPolicy.canAddEmergencyContact(
+                [safeEmergencyContact],
+                candidate: EmergencyContact(name: "別名", phoneNumber: "09012345678")
+            ),
+            "Duplicate emergency contact phone number was accepted"
+        )
+        let contactsAtCapacity = (0..<OfflineSafetyKitPolicy.maximumEmergencyContacts).map {
+            EmergencyContact(name: "連絡先\($0)", phoneNumber: "090000000\($0)")
+        }
+        precondition(
+            !OfflineSafetyKitPolicy.canAddEmergencyContact(
+                contactsAtCapacity,
+                candidate: EmergencyContact(name: "追加", phoneNumber: "09012345678")
+            ),
+            "Emergency contact limit was not enforced"
+        )
+        let safeRouteNote = OfflineSafetyKitPolicy.makeRouteNote(
+            title: "通学",
+            route: "盛岡駅 → 花巻駅 → 北上駅",
+            memo: "乗り換え場所は案内表示で再確認"
+        )!
+        precondition(
+            safeRouteNote.title == "通学" && safeRouteNote.route.contains("花巻駅"),
+            "User-authored offline route note was not accepted"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.makeRouteNote(title: " ", route: "A駅 → B駅", memo: "") == nil,
+            "Route note with an empty title was accepted"
+        )
+        let routeNote = OfflineSafetyKitPolicy.makeRouteNote(
+            title: "通学",
+            route: "A駅 → B駅",
+            memo: ""
+        )!
+        precondition(
+            !OfflineSafetyKitPolicy.canSaveRouteNote([routeNote], candidate: safeRouteNote),
+            "Duplicate offline route note title was accepted"
+        )
+        let routeNotesAtCapacity = (0..<OfflineSafetyKitPolicy.maximumRouteNotes).map {
+            OfflineRouteNote(title: "経路\($0)", route: "A駅 → B駅", memo: "")
+        }
+        precondition(
+            !OfflineSafetyKitPolicy.canSaveRouteNote(routeNotesAtCapacity, candidate: safeRouteNote),
+            "Offline route note limit was not enforced"
+        )
+        precondition(
+            OfflineSafetyKitPolicy.canSaveRouteNote([routeNote], candidate: safeRouteNote, replacingID: routeNote.id),
+            "Existing route note could not be replaced"
+        )
+
+        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, prompt-injection, location-safety, and offline-safety checks passed: \(cases.count + 118) assertions")
     }
 }
