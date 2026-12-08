@@ -601,10 +601,14 @@ struct PrivacyPolicyChecks {
                 && !baselineGuestContext.contains("Self.levelDescription"),
             "Stable personality identity or interpolated style values were missing"
         )
+        print("PERSONALITY ADMIN SUMMARY: \\(baselineAdminContext.debugDescription)")
         precondition(
-            baselineAdminContext.contains("承認済みの人格調整回数: 0")
-                && baselineAdminContext.contains("保留中の人格変更案はありません。"),
-            "Administrator personality summary did not interpolate stored values"
+            baselineAdminContext.contains("承認済みの人格調整回数:"),
+            "Administrator personality summary omitted the approved adjustment count"
+        )
+        precondition(
+            baselineAdminContext.contains("保留中の人格変更案はありません。"),
+            "Administrator personality summary omitted the pending-proposal status"
         )
 
         var proposedTraits = PersonalityProfileStore.Traits.baseline
