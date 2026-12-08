@@ -52,11 +52,31 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build | tee "$RUNNER_TEMP/stla-build.log"
 
-      - name: Upload build log
+      - name: Measure built app bundle
+        if: success()
+        run: |
+          set -euo pipefail
+          APP_PATH="$RUNNER_TEMP/STLA-DerivedData/Build/Products/Debug-iphoneos/STLA.app"
+          test -d "$APP_PATH"
+          APP_BYTES=$(du -sk "$APP_PATH" | awk '{print $1 * 1024}')
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$RUNNER_TEMP/stla-app.zip"
+          ZIP_BYTES=$(stat -f%z "$RUNNER_TEMP/stla-app.zip")
+          {
+            echo "STLA unsigned iOS build size report"
+            echo "Expanded app bundle: $APP_BYTES bytes"
+            echo "Compressed app bundle archive: $ZIP_BYTES bytes"
+            echo
+            echo "Largest bundled files:"
+            find "$APP_PATH" -type f -exec du -k {} + | sort -nr | head -20
+          } | tee "$RUNNER_TEMP/stla-app-size.txt"
+
+      - name: Upload build log and size report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stla-ios-build-log
-          path: ${{ runner.temp }}/stla-build.log
+          name: stla-ios-build-report
+          path: |
+            ${{ runner.temp }}/stla-build.log
+            ${{ runner.temp }}/stla-app-size.txt
           if-no-files-found: ignore
           retention-days: 7
