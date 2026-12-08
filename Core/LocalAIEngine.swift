@@ -143,13 +143,13 @@ final class DemoLocalAIEngine: LocalAIEngine {
                 return "ヒント：料理で使う道具です。"
             }
             if input.contains("フライパン") {
-                activeGame = nil
+                activeGames[scope] = nil
                 return "正解！フライパンです。なかなかやりますね。"
             }
             return "惜しい！ もう少し考えてみてください。「ヒント」と言えば手がかりを出します。"
         case .detective:
             if input.contains("髪") || input.contains("坊主") || input.contains("はげ") {
-                activeGame = nil
+                activeGames[scope] = nil
                 return "正解です。髪がなかったからです。シンプルな謎でしたね。"
             }
             if input.contains("ヒント") {
@@ -163,7 +163,7 @@ final class DemoLocalAIEngine: LocalAIEngine {
 
     private func continueQuiz(with input: String, index: Int, scope: AIConversationScope) -> String {
         guard quizQuestions.indices.contains(index) else {
-            activeGame = nil
+            activeGames[scope] = nil
             return "クイズ終了！ 全問出題しました。お付き合いありがとうございます。"
         }
 
@@ -176,11 +176,11 @@ final class DemoLocalAIEngine: LocalAIEngine {
         let nextIndex = index + 1
 
         guard quizQuestions.indices.contains(nextIndex) else {
-            activeGame = nil
+            activeGames[scope] = nil
             return "\(result) \(explanation)\nこれで全3問終了です！"
         }
 
-        activeGame = .quiz(index: nextIndex)
+        activeGames[scope] = .quiz(index: nextIndex)
         return "\(result) \(explanation)\n\n第\(nextIndex + 1)問！\n\(quizQuestions[nextIndex].question)"
     }
 
@@ -192,13 +192,13 @@ final class DemoLocalAIEngine: LocalAIEngine {
         guard !word.isEmpty else { return "単語を一つどうぞ。前の言葉の最後の文字から始めてください。" }
         guard let previous = lastShiritoriWords[scope],
               let expected = previous.last else {
-            lastShiritoriWord = "りんご"
+            lastShiritoriWords[scope] = "りんご"
             return "「りんご」から再開しましょう。「ご」からどうぞ。"
         }
 
         if word.hasSuffix("ん") {
-            activeGame = nil
-            lastShiritoriWord = nil
+            activeGames[scope] = nil
+            lastShiritoriWords[scope] = nil
             return "「ん」で終わりましたね。今回はストラの勝ちです。再戦はいつでもどうぞ。"
         }
 
