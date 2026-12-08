@@ -10,7 +10,6 @@ struct ContentView: View {
     @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
-        preferredStrategy: .highFidelity
     )
 
     var body: some View {
@@ -187,8 +186,7 @@ struct ContentView: View {
                 conversationTranslationConfiguration = TranslationSession.Configuration(
                     source: nil,
                     target: request.targetLanguage.localeLanguage,
-                    preferredStrategy: .highFidelity
-                )
+                            )
             }
             .translationTask(conversationTranslationConfiguration) { session in
                 guard let request = assistant.pendingConversationTranslation else { return }
