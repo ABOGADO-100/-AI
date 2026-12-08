@@ -411,6 +411,9 @@ private struct CurrentLocationSafetyView: View {
                     Text("位置情報はアプリが前面にある間だけ更新します。座標は端末内のメモリで扱い、位置履歴として保存しません。共有ボタンを押すまで、STLAから位置情報を送信することはありません。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text(voiceManager.locationSamplingDescription)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding()
             }
@@ -421,6 +424,12 @@ private struct CurrentLocationSafetyView: View {
                     Button("閉じる") { dismiss() }
                 }
             }
+        }
+        .onAppear {
+            voiceManager.setEmergencyLocationMode(true)
+        }
+        .onDisappear {
+            voiceManager.setEmergencyLocationMode(false)
         }
     }
 
