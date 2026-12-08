@@ -645,7 +645,7 @@ private struct AdministratorView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Button("登録した声を削除", role: .destructive) {
+                    Button("登録した声の特徴をすべて削除", role: .destructive) {
                         assistant.administratorAuthenticator.removeVoiceEnrollment()
                     }
 
@@ -717,7 +717,7 @@ private struct AdministratorView: View {
                                 || !knownPersonConsentConfirmed
                             )
 
-                            Text("声の生データは保存せず、短い録音から端末限定の特徴量を作成します。登録は最大20人です。")
+                            Text("声の生データは保存せず、短い録音から特徴量を作成します。特徴量はパスコード設定済みのこのiPhoneに限定してKeychainへ保存します。登録は最大20人です。")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
 
