@@ -171,6 +171,45 @@ struct PrivacyPolicyChecks {
             "Proactive speech interrupted active microphone input"
         )
 
+        // A cancelled or superseded asynchronous response must never publish.
+        let currentResponseID = UUID()
+        let staleResponseID = UUID()
+        precondition(
+            ResponseTaskPolicy.mayPublish(
+                requestID: currentResponseID, activeRequestID: currentResponseID,
+                isCancelled: false, conversationIsCurrent: true
+            ),
+            "Current response was incorrectly rejected"
+        )
+        precondition(
+            !ResponseTaskPolicy.mayPublish(
+                requestID: staleResponseID, activeRequestID: currentResponseID,
+                isCancelled: false, conversationIsCurrent: true
+            ),
+            "Superseded response was allowed to publish"
+        )
+        precondition(
+            !ResponseTaskPolicy.mayPublish(
+                requestID: currentResponseID, activeRequestID: currentResponseID,
+                isCancelled: true, conversationIsCurrent: true
+            ),
+            "Cancelled response was allowed to publish"
+        )
+        precondition(
+            !ResponseTaskPolicy.mayPublish(
+                requestID: currentResponseID, activeRequestID: currentResponseID,
+                isCancelled: false, conversationIsCurrent: false
+            ),
+            "Response from a stale conversation scope was allowed to publish"
+        )
+        precondition(
+            !ResponseTaskPolicy.mayPublish(
+                requestID: currentResponseID, activeRequestID: nil,
+                isCancelled: false, conversationIsCurrent: true
+            ),
+            "Response was allowed to publish without an active request"
+        )
+
         // Isolated memory-store tests: no real user memory files are touched.
         let testDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("STLA-Memory-Tests-\(UUID().uuidString)", isDirectory: true)
@@ -237,6 +276,6 @@ struct PrivacyPolicyChecks {
         persisted.clearAll()
         precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
 
-        print("Privacy, search, memory, and speech-context checks passed: \(cases.count + 38) assertions")
+        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 43) assertions")
     }
 }
