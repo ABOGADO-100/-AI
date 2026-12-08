@@ -82,19 +82,37 @@ final class MemoryStore: ObservableObject {
         add(text, kind: kind)
     }
 
+    /// Removes a matching item from both long-term and medium-term memory.
     func forget(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
 
+        let previousLongTermCount = memories.count
+        let previousMediumTermCount = mediumTermMemories.count
+
         memories.removeAll {
             $0.text.localizedCaseInsensitiveContains(value)
         }
-        save()
+        mediumTermMemories.removeAll {
+            $0.text.localizedCaseInsensitiveContains(value)
+        }
+
+        if memories.count != previousLongTermCount {
+            save()
+        }
+        if mediumTermMemories.count != previousMediumTermCount {
+            saveMediumTerm()
+        }
     }
 
     func clear() {
         memories.removeAll()
         save()
+    }
+
+    func clearMediumTerm() {
+        mediumTermMemories.removeAll()
+        saveMediumTerm()
     }
 
     func addMediumTerm(_ text: String, kind: MemoryKind = .general) {
@@ -116,7 +134,11 @@ final class MemoryStore: ObservableObject {
             mediumTermMemories.append(Memory(text: value, kind: kind))
         }
 
-        mediumTermMemories = Array(mediumTermMemories.sorted { $0.createdAt < $1.createdAt }.suffix(100))
+        mediumTermMemories = Array(
+            mediumTermMemories
+                .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
+                .suffix(100)
+        )
         saveMediumTerm()
     }
 
@@ -133,9 +155,17 @@ final class MemoryStore: ObservableObject {
         guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return "" }
 
         return mediumTermMemories
-            .filter { $0.createdAt >= start && $0.createdAt < end }
-            .sorted { $0.createdAt < $1.createdAt }
-            .map { "- [\($0.createdAt.formatted(date: .omitted, time: .shortened))] \($0.text)" }
+            .filter {
+                let recordedAt = $0.lastUsedAt ?? $0.createdAt
+                return recordedAt >= start && recordedAt < end
+            }
+            .sorted {
+                ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt)
+            }
+            .map { memory in
+                let recordedAt = memory.lastUsedAt ?? memory.createdAt
+                return "- [\(recordedAt.formatted(date: .omitted, time: .shortened))] \(memory.text)"
+            }
             .joined(separator: "\n")
     }
 
@@ -222,14 +252,17 @@ final class MemoryStore: ObservableObject {
               let decoded = try? JSONDecoder().decode([Memory].self, from: data) else {
             return
         }
-        mediumTermMemories = decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-        if mediumTermMemories.count != decoded.count { saveMediumTerm() }
+        let safeMemories = decoded
+            .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+            .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
+        mediumTermMemories = Array(safeMemories.suffix(100))
+        if mediumTermMemories != decoded { saveMediumTerm() }
     }
 
     private func pruneMediumTerm() {
         let cutoff = Date().addingTimeInterval(-mediumTermLifetime)
         let before = mediumTermMemories.count
-        mediumTermMemories.removeAll { $0.createdAt < cutoff }
+        mediumTermMemories.removeAll { ($0.lastUsedAt ?? $0.createdAt) < cutoff }
         if mediumTermMemories.count != before {
             saveMediumTerm()
         }
@@ -244,8 +277,11 @@ final class MemoryStore: ObservableObject {
         guard let data = try? Data(contentsOf: fileURL) else { return }
 
         if let decoded = try? JSONDecoder().decode([Memory].self, from: data) {
-            memories = decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-            if memories.count != decoded.count { save() }
+            let safeMemories = decoded
+                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                .sorted { $0.createdAt < $1.createdAt }
+            memories = Array(safeMemories.suffix(200))
+            if memories != decoded { save() }
             return
         }
 
