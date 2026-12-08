@@ -128,6 +128,8 @@ struct ContentView: View {
                               : "mic.circle.fill")
                             .font(.system(size: 30))
                     }
+                    .accessibilityLabel(assistant.speechInput.isListening ? "音声入力を終了" : "音声入力を開始")
+                    .disabled(assistant.isProcessing && !assistant.speechInput.isListening)
 
                     TextField("ストラに話しかける", text: $assistant.inputText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
