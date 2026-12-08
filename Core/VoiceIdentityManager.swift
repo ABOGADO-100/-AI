@@ -368,20 +368,18 @@ final class VoiceIdentityManager: ObservableObject {
     }
 
     private func requestMicrophonePermissionIfNeeded() async throws {
-        let permission = AVAudioSession.sharedInstance().recordPermission
-        if permission == .granted {
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted:
             return
-        }
-        if permission == .denied {
+        case .denied:
+            throw VoiceIdentityError.microphoneUnavailable
+        case .undetermined:
+            break
+        @unknown default:
             throw VoiceIdentityError.microphoneUnavailable
         }
 
-        let granted = await withCheckedContinuation { continuation in
-            AVAudioSession.sharedInstance().requestRecordPermission { allowed in
-                continuation.resume(returning: allowed)
-            }
-        }
-
+        let granted = await AVAudioApplication.requestRecordPermission()
         guard granted else {
             throw VoiceIdentityError.microphoneUnavailable
         }
@@ -405,9 +403,9 @@ final class VoiceIdentityManager: ObservableObject {
         input.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in
             guard let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
-            lock.lock()
-            samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: count))
-            lock.unlock()
+            lock.withLock {
+                samples.append(contentsOf: UnsafeBufferPointer(start: channel, count: count))
+            }
         }
 
         do {
@@ -430,9 +428,7 @@ final class VoiceIdentityManager: ObservableObject {
         input.removeTap(onBus: 0)
         try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
 
-        lock.lock()
-        let captured = samples
-        lock.unlock()
+        let captured = lock.withLock { samples }
 
         guard captured.count > 16_000 else {
             throw VoiceIdentityError.recordingFailed
