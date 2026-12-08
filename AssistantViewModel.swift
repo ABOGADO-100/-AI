@@ -45,10 +45,15 @@ final class AssistantViewModel: ObservableObject {
         companionPreferences.recordFeedback(isPositive: isPositive)
 
         if administratorAuthenticator.isAuthenticated && companionPreferences.selfLearningEnabled,
-           let response = messages.last {
+           let response = messages.last,
+           let userMessage = messages.last(where: { message in
+               if case .user = message.role { return true }
+               return false
+           }) {
             adaptiveLearningStore.recordFeedback(
                 isHelpful: isPositive,
-                responseLength: response.text.count
+                inputLength: userMessage.text.count,
+                responseText: response.text
             )
         }
 
@@ -329,7 +334,7 @@ final class AssistantViewModel: ObservableObject {
                 ? adaptiveLearningStore.learningContext()
                 : ""
             let learningStyleGuidance = isAdministrator && companionPreferences.selfLearningEnabled
-                ? adaptiveLearningStore.responseStyleGuidance
+                ? adaptiveLearningStore.responseStyleGuidance(for: input)
                 : ""
             let privacyInstructions = STLASecurityPolicy.privacyInstructions(
                 isAdministrator: isAdministrator,
