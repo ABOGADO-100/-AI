@@ -946,7 +946,8 @@ final class AssistantViewModel: ObservableObject {
         """
 
         let decision = await engine.generateResponse(for: candidatePrompt, scope: .administrator)
-        guard administratorAuthenticator.isAuthenticated,
+        guard !Task.isCancelled,
+              administratorAuthenticator.isAuthenticated,
               administratorAuthenticator.authenticatedAt == administratorSessionAtStart else { return }
 
         let normalized = decision.trimmingCharacters(in: .whitespacesAndNewlines)
