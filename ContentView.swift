@@ -423,7 +423,7 @@ private struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Text("深層学習モデルは学習済みモデルを端末内で推論に使用します。モデルの重み自体を会話から自動再訓練する機能はAppleのFoundation Modelsでは提供されていないため、ストラの個人化は明示的な学習メモと評価傾向の蓄積で行います。")
+                    Text("生成AI本体は学習済みモデルを端末内で推論に使用します。さらに、回答評価を使って小型ニューラルネットワークを端末内で更新し、回答の長さや構成の好みを学習します。生成AI本体の重みは会話から直接変更しません。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
@@ -434,6 +434,9 @@ private struct SettingsView: View {
                     }
                     TextField("ストラに学習させる内容", text: $learningRuleDraft, axis: .vertical)
                         .lineLimit(2...4)
+                    Text("会話から登録する場合は「学習して：回答は最初に要点を示す」のように入力できます。") 
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     Button("学習メモを登録") {
                         let succeeded = assistant.teachAdaptiveLearningRule(
                             learningRuleDraft,
@@ -470,6 +473,7 @@ private struct SettingsView: View {
                     LabeledContent("登録した学習メモ", value: "\(assistant.adaptiveLearningStore.rules.count) / 60")
                     LabeledContent("役に立った評価", value: "\(assistant.adaptiveLearningStore.helpfulFeedbackCount)件")
                     LabeledContent("改善が必要な評価", value: "\(assistant.adaptiveLearningStore.unhelpfulFeedbackCount)件")
+                    LabeledContent("ニューラル学習サンプル", value: "\(assistant.adaptiveLearningStore.networkTrainingSampleCount)件")
 
                     ForEach(assistant.adaptiveLearningStore.rules) { rule in
                         VStack(alignment: .leading, spacing: 4) {
