@@ -537,6 +537,111 @@ struct PrivacyPolicyChecks {
             "Script URL was accepted"
         )
 
-        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, and prompt-injection checks passed: \(cases.count + 84) assertions")
+
+        // Foreground-location data validation and offline emergency coordinate handling.
+        let locationNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let validLocationTimestamp = locationNow.addingTimeInterval(-20)
+        precondition(
+            LocationSafetyPolicy.acceptsFix(
+                latitude: 39.7036,
+                longitude: 141.1527,
+                horizontalAccuracyMeters: 15,
+                timestamp: validLocationTimestamp,
+                now: locationNow
+            ),
+            "Valid location fix was rejected"
+        )
+        precondition(
+            !LocationSafetyPolicy.acceptsFix(
+                latitude: 39.7036,
+                longitude: 141.1527,
+                horizontalAccuracyMeters: 250,
+                timestamp: validLocationTimestamp,
+                now: locationNow
+            ),
+            "Low-accuracy location fix was accepted"
+        )
+        precondition(
+            !LocationSafetyPolicy.acceptsFix(
+                latitude: 120,
+                longitude: 141.1527,
+                horizontalAccuracyMeters: 15,
+                timestamp: validLocationTimestamp,
+                now: locationNow
+            ),
+            "Out-of-range latitude was accepted"
+        )
+        precondition(
+            !LocationSafetyPolicy.acceptsFix(
+                latitude: 39.7036,
+                longitude: 141.1527,
+                horizontalAccuracyMeters: 15,
+                timestamp: locationNow.addingTimeInterval(90),
+                now: locationNow
+            ),
+            "Location fix with an excessive future timestamp was accepted"
+        )
+        let locationPayload = LocationSharePayload(
+            latitude: 39.7036,
+            longitude: 141.1527,
+            horizontalAccuracyMeters: 15,
+            timestamp: validLocationTimestamp
+        )
+        precondition(locationPayload.isFresh(now: locationNow), "Fresh location payload was marked stale")
+        precondition(
+            !locationPayload.isFresh(now: locationNow.addingTimeInterval(180)),
+            "Stale location payload was marked fresh"
+        )
+        precondition(
+            locationPayload.coordinateText.contains("39.703600")
+                && locationPayload.coordinateText.contains("141.152700"),
+            "Location coordinate text was not formatted consistently"
+        )
+        precondition(
+            locationPayload.appleMapsURL?.host == "maps.apple.com",
+            "Offline-shareable Apple Maps URL was not generated"
+        )
+        precondition(
+            locationPayload.shareText.contains(locationPayload.coordinateText),
+            "Location share text omitted the numeric coordinates"
+        )
+        precondition(
+            LocationSafetyPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                speed: 12,
+                locationTimestamp: validLocationTimestamp,
+                networkAvailable: false,
+                now: locationNow
+            ),
+            "Proactive prompts were not suppressed during fast offline travel"
+        )
+        precondition(
+            !LocationSafetyPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                speed: 12,
+                locationTimestamp: validLocationTimestamp,
+                networkAvailable: true,
+                now: locationNow
+            ),
+            "Fast travel with connectivity was unnecessarily blocked"
+        )
+        precondition(
+            !LocationSafetyPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                speed: 1.2,
+                locationTimestamp: validLocationTimestamp,
+                networkAvailable: false,
+                now: locationNow
+            ),
+            "Slow offline movement incorrectly triggered high-speed travel policy"
+        )
+        precondition(
+            !LocationSafetyPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                speed: 12,
+                locationTimestamp: locationNow.addingTimeInterval(-180),
+                networkAvailable: false,
+                now: locationNow
+            ),
+            "Stale location data triggered the high-speed travel policy"
+        )
+
+        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, prompt-injection, and location-safety checks passed: \(cases.count + 96) assertions")
     }
 }

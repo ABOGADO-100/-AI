@@ -1,5 +1,6 @@
 import SwiftUI
 import Translation
+import MapKit
 
 struct ContentView: View {
     @EnvironmentObject private var assistant: AssistantViewModel
@@ -7,6 +8,7 @@ struct ContentView: View {
     @State private var showingSettings = false
     @State private var showingAdmin = false
     @State private var showingTranslation = false
+    @State private var showingLocationSafety = false
     @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
@@ -177,7 +179,29 @@ struct ContentView: View {
             }
             .navigationTitle("ストラ")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        assistant.voiceManager.contextSettings.publicPlaceQuietMode.toggle()
+                    } label: {
+                        Image(systemName: assistant.voiceManager.contextSettings.publicPlaceQuietMode
+                              ? "speaker.slash.fill"
+                              : "speaker.wave.2")
+                    }
+                    .accessibilityLabel(
+                        assistant.voiceManager.contextSettings.publicPlaceQuietMode
+                            ? "駅・車内向け静音モードを解除"
+                            : "駅・車内向け静音モードを有効化"
+                    )
+                }
+
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        showingLocationSafety = true
+                    } label: {
+                        Image(systemName: "location.circle")
+                    }
+                    .accessibilityLabel("現在地・緊急時")
+
                     Button {
                         showingTranslation = true
                     } label: {
@@ -208,6 +232,12 @@ struct ContentView: View {
             }
             .sheet(isPresented: $showingTranslation) {
                 TranslationView()
+            }
+            .sheet(isPresented: $showingLocationSafety) {
+                CurrentLocationSafetyView(
+                    voiceManager: assistant.voiceManager,
+                    connectivityStatus: assistant.connectivityMonitor.status
+                )
             }
             .onChange(of: assistant.pendingConversationTranslation?.id) { _, _ in
                 guard let request = assistant.pendingConversationTranslation else { return }
@@ -259,6 +289,152 @@ struct ContentView: View {
             assistant.inputText = prompt
             assistant.send()
         }
+    }
+}
+
+
+/// Current location can be shared only after an explicit user action.
+/// Coordinate data stays in memory and is not stored as a location history.
+private struct CurrentLocationSafetyView: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var voiceManager: VoiceManager
+    let connectivityStatus: ConnectivityMonitor.Status
+    @State private var cameraPosition: MapCameraPosition = .automatic
+
+    private var snapshot: LocationSharePayload? {
+        voiceManager.locationSnapshot
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let snapshot {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label(
+                                snapshot.isFresh() ? "最近取得した現在地" : "最後に取得した位置",
+                                systemImage: "location.fill"
+                            )
+                            .font(.headline)
+
+                            if connectivityStatus != .offline {
+                                Map(position: $cameraPosition) {
+                                    Marker(
+                                        "取得した位置",
+                                        coordinate: CLLocationCoordinate2D(
+                                            latitude: snapshot.latitude,
+                                            longitude: snapshot.longitude
+                                        )
+                                    )
+                                }
+                                .frame(height: 210)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                                .onAppear { updateMap(for: snapshot) }
+                                .onChange(of: snapshot) { _, newValue in
+                                    updateMap(for: newValue)
+                                }
+                            } else {
+                                Label(
+                                    "通信圏外です。地図が読み込めなくても座標は表示できます。",
+                                    systemImage: "wifi.slash"
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            }
+
+                            Text(snapshot.coordinateText)
+                                .font(.title3.monospaced())
+                                .textSelection(.enabled)
+
+                            Text("位置精度の目安：±\(Int(snapshot.horizontalAccuracyMeters.rounded()))m")
+                                .font(.subheadline)
+
+                            Text("取得時刻：\(snapshot.timestamp.formatted(date: .numeric, time: .standard))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            if snapshot.isFresh() {
+                                Label("位置情報は新しい状態です", systemImage: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                    .font(.caption)
+                            } else {
+                                Label("位置情報が古い可能性があります。現在地として共有しないでください。", systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.orange)
+                                    .font(.caption)
+                            }
+
+                            HStack(spacing: 18) {
+                                ShareLink(item: snapshot.shareText) {
+                                    Label("現在地を共有", systemImage: "square.and.arrow.up")
+                                }
+                                .disabled(!snapshot.isFresh())
+
+                                if let mapURL = snapshot.appleMapsURL {
+                                    Link(destination: mapURL) {
+                                        Label("地図で開く", systemImage: "map")
+                                    }
+                                }
+                            }
+                            .font(.subheadline)
+                        }
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("現在地を取得できていません", systemImage: "location.slash")
+                                .font(.headline)
+                            Text(voiceManager.locationStatusDescription)
+                                .font(.subheadline)
+                            Text("位置情報の許可を確認する場合は、iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」→「STLA」を開き、「アプリの使用中」を選んでください。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("道に迷った・助けが必要なとき")
+                            .font(.headline)
+                        Text("まず安全な場所にとどまり、周囲の駅員・店員・近くの大人にも助けを求めてください。位置情報が新しいことを確認してから共有してください。圏外では地図やメッセージが使えない場合があります。")
+                            .font(.subheadline)
+                        Text("緊急時は日本の警察 110、消防・救急 119 へ連絡してください。通信できない場合は、安全を確保して通信できる場所や周囲の人の助けを探してください。")
+                            .font(.subheadline)
+                        HStack(spacing: 18) {
+                            Link(destination: URL(string: "tel:110")!) {
+                                Label("警察 110", systemImage: "phone")
+                            }
+                            Link(destination: URL(string: "tel:119")!) {
+                                Label("消防・救急 119", systemImage: "phone")
+                            }
+                        }
+                    }
+
+                    Text("位置情報はアプリが前面にある間だけ更新します。座標は端末内のメモリで扱い、位置履歴として保存しません。共有ボタンを押すまで、STLAから位置情報を送信することはありません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding()
+            }
+            .navigationTitle("現在地・緊急時")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("閉じる") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func updateMap(for snapshot: LocationSharePayload) {
+        let center = CLLocationCoordinate2D(
+            latitude: snapshot.latitude,
+            longitude: snapshot.longitude
+        )
+        cameraPosition = .region(
+            MKCoordinateRegion(
+                center: center,
+                span: MKCoordinateSpan(latitudeDelta: 0.012, longitudeDelta: 0.012)
+            )
+        )
     }
 }
 
@@ -575,11 +751,11 @@ private struct SettingsView: View {
                         displayedComponents: .hourAndMinute
                     )
 
-                    Text("初期設定は平日8:30〜16:00です。授業時間に合わせて変更できます。位置情報は端末内で移動速度の判定に使い、移動履歴は保存しません。")
+                    Text("位置情報はアプリが前面で開いている間だけ更新し、バックグラウンドでは停止します。座標は端末内で音声調整と現在地表示に使い、履歴やクラウドには保存しません。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
-                    Text("移動速度が一定以上なら音声を自動で控えます。駅ホームや線路の近さはGPSだけでは正確に判定できないため、停車中や駅周辺では上の手動静音を有効にしてください。")
+                    Text("移動速度が一定以上なら音声を自動で控えます。通信圏外で高速移動している間は、自発的な話しかけも控えます。駅ホームや線路の近さ自体はGPSだけでは正確に判定できないため、停車中や駅周辺では画面左上の静音ボタンを使ってください。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

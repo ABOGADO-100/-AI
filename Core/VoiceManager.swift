@@ -7,6 +7,14 @@ import Combine
 final class VoiceManager: ObservableObject {
     @Published var isVoiceEnabled = false
     @Published var selectedGender: VoiceGender = .female
+    @Published private(set) var locationSnapshot: LocationSharePayload?
+
+    private var appIsInForeground = false
+
+    var locationStatusDescription: String {
+        environmentMonitor.statusDescription
+    }
+
     var speechEnvironmentDescription: String {
         if !isVoiceEnabled { return "音声出力はOFFです" }
         if contextSettings.isWithinSchoolQuietHours() { return "授業時間帯のため音声を停止しています" }
@@ -22,11 +30,27 @@ final class VoiceManager: ObservableObject {
     }
 
     var canSpeakNow: Bool {
-        guard isVoiceEnabled else { return false }
-        guard !contextSettings.isWithinSchoolQuietHours() else { return false }
-        guard !contextSettings.publicPlaceQuietMode else { return false }
-        guard !(contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech) else { return false }
+        guard appIsInForeground,
+              isVoiceEnabled,
+              !contextSettings.isWithinSchoolQuietHours(),
+              !contextSettings.publicPlaceQuietMode,
+              !(contextSettings.locationAwarenessEnabled && environmentMonitor.shouldSuppressSpeech) else {
+            return false
+        }
         return true
+    }
+
+    func shouldSuppressProactivePromptDuringOfflineFastTravel(
+        networkAvailable: Bool,
+        now: Date = .now
+    ) -> Bool {
+        guard contextSettings.locationAwarenessEnabled else { return false }
+        return SpeechContextPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+            speed: environmentMonitor.latestSpeed,
+            locationTimestamp: environmentMonitor.latestLocationTimestamp,
+            networkAvailable: networkAvailable,
+            now: now
+        )
     }
 
     func canSpeakProactively(appIsForeground: Bool, isListening: Bool, now: Date = .now) -> Bool {
@@ -51,6 +75,15 @@ final class VoiceManager: ObservableObject {
     init() {
         isVoiceEnabled = contextSettings.isEnabled
         selectedGender = contextSettings.gender
+        environmentMonitor.onLocationUpdate = { [weak self] in
+            guard let self else { return }
+            locationSnapshot = environmentMonitor.latestLocationSnapshot
+            if !canSpeakNow {
+                stop()
+            }
+        }
+        environmentMonitor.setEnabled(contextSettings.locationAwarenessEnabled)
+
         settingsObservation = contextSettings.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
@@ -59,10 +92,6 @@ final class VoiceManager: ObservableObject {
                     self.stop()
                 }
             }
-        environmentMonitor.onLocationUpdate = { [weak self] in
-            guard let self, !self.canSpeakNow else { return }
-            self.stop()
-        }
     }
 
     func setVoiceEnabled(_ enabled: Bool) {
@@ -78,17 +107,23 @@ final class VoiceManager: ObservableObject {
         contextSettings.gender = gender
     }
 
+    /// Location collection is strictly tied to the visible foreground lifecycle.
+    func setAppIsActive(_ active: Bool) {
+        appIsInForeground = active
+        environmentMonitor.setForegroundActive(active)
+    }
+
     func setLocationAwarenessEnabled(_ enabled: Bool) {
         contextSettings.locationAwarenessEnabled = enabled
-        if enabled {
-            environmentMonitor.start()
-        } else {
-            environmentMonitor.stop()
+        environmentMonitor.setEnabled(enabled)
+        if !enabled {
+            locationSnapshot = nil
         }
     }
 
     func requestLocationPermissionIfNeeded() {
-        environmentMonitor.start()
+        environmentMonitor.setEnabled(true)
+        environmentMonitor.setForegroundActive(appIsInForeground)
     }
 
     func speak(_ text: String) {
@@ -107,8 +142,7 @@ final class VoiceManager: ObservableObject {
         synthesizer.speak(utterance)
     }
 
-    /// Proactive speech has stricter checks than a user-requested spoken reply.
-    /// Unknown or stale location is treated conservatively when location awareness is enabled.
+    /// Proactive speech has stricter checks than user-requested spoken replies.
     func speakProactively(_ text: String, appIsForeground: Bool, isListening: Bool) {
         guard canSpeakProactively(appIsForeground: appIsForeground, isListening: isListening) else {
             return
@@ -119,16 +153,18 @@ final class VoiceManager: ObservableObject {
     func stop() {
         synthesizer.stopSpeaking(at: .immediate)
     }
-
 }
 
 @MainActor
 private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegate {
     private let locationManager = CLLocationManager()
     private var isEnabled = false
+    private var isForegroundActive = false
+    private var isUpdatingLocation = false
     var onLocationUpdate: (() -> Void)?
     private(set) var latestSpeed: CLLocationSpeed?
     private(set) var latestLocationTimestamp: Date?
+    private(set) var latestLocationSnapshot: LocationSharePayload?
     private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
 
     var shouldSuppressSpeech: Bool {
@@ -142,14 +178,18 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     var statusDescription: String {
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            if shouldSuppressSpeech {
-                return "移動中のため音声を控えます"
+            guard isEnabled else { return "位置情報の利用はOFFです" }
+            guard isForegroundActive else { return "アプリが前面にある間だけ位置情報を更新します" }
+            if let latestLocationSnapshot {
+                return latestLocationSnapshot.isFresh()
+                    ? "現在地を前面表示中に更新しています（履歴は保存しません）"
+                    : "最後の位置情報が古くなっています。現在地を再取得中です"
             }
-            return "位置情報による移動状況を確認中"
+            return "現在地を取得しています"
         case .denied, .restricted:
-            return "位置情報は無効です（授業時間・手動静音設定は有効）"
+            return "位置情報が許可されていません。iPhoneの設定を確認してください"
         case .notDetermined:
-            return "位置情報の許可が必要です"
+            return "アプリを開いている間だけ位置情報を利用します"
         @unknown default:
             return "位置情報の状態を確認できません"
         }
@@ -159,34 +199,63 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         super.init()
         authorizationStatus = locationManager.authorizationStatus
         locationManager.delegate = self
-        locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        locationManager.distanceFilter = 25
-        locationManager.pausesLocationUpdatesAutomatically = true
+        locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        locationManager.distanceFilter = 10
+        locationManager.pausesLocationUpdatesAutomatically = false
         locationManager.allowsBackgroundLocationUpdates = false
     }
 
-    func start() {
-        isEnabled = true
+    func setEnabled(_ enabled: Bool) {
+        isEnabled = enabled
+        if !enabled {
+            latestSpeed = nil
+            latestLocationTimestamp = nil
+            latestLocationSnapshot = nil
+        }
+        reconcileTracking()
+        onLocationUpdate?()
+    }
+
+    func setForegroundActive(_ active: Bool) {
+        isForegroundActive = active
+        reconcileTracking()
+    }
+
+    private func reconcileTracking() {
+        guard isEnabled && isForegroundActive else {
+            stopLocationUpdates()
+            latestSpeed = nil
+            latestLocationTimestamp = nil
+            onLocationUpdate?()
+            return
+        }
+
         authorizationStatus = locationManager.authorizationStatus
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
-            locationManager.startUpdatingLocation()
+            if !isUpdatingLocation {
+                locationManager.startUpdatingLocation()
+                isUpdatingLocation = true
+            }
         case .notDetermined:
             locationManager.requestWhenInUseAuthorization()
         case .denied, .restricted:
+            stopLocationUpdates()
             latestSpeed = nil
             latestLocationTimestamp = nil
+            onLocationUpdate?()
         @unknown default:
+            stopLocationUpdates()
             latestSpeed = nil
             latestLocationTimestamp = nil
+            onLocationUpdate?()
         }
     }
 
-    func stop() {
-        isEnabled = false
+    private func stopLocationUpdates() {
+        guard isUpdatingLocation else { return }
         locationManager.stopUpdatingLocation()
-        latestSpeed = nil
-        latestLocationTimestamp = nil
+        isUpdatingLocation = false
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -202,12 +271,16 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
 
-        let speed = location.speed
+        let latitude = location.coordinate.latitude
+        let longitude = location.coordinate.longitude
         let horizontalAccuracy = location.horizontalAccuracy
         let timestamp = location.timestamp
+        let speed = location.speed
 
         Task { @MainActor [weak self] in
             self?.handleLocationUpdate(
+                latitude: latitude,
+                longitude: longitude,
                 speed: speed,
                 horizontalAccuracy: horizontalAccuracy,
                 timestamp: timestamp
@@ -225,27 +298,33 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
 
     private func handleAuthorizationChange(_ status: CLAuthorizationStatus) {
         authorizationStatus = status
-        if isEnabled && (status == .authorizedAlways || status == .authorizedWhenInUse) {
-            locationManager.startUpdatingLocation()
-        } else {
-            locationManager.stopUpdatingLocation()
-            latestSpeed = nil
-            latestLocationTimestamp = nil
-        }
+        reconcileTracking()
+        onLocationUpdate?()
     }
 
     private func handleLocationUpdate(
+        latitude: CLLocationDegrees,
+        longitude: CLLocationDegrees,
         speed: CLLocationSpeed,
         horizontalAccuracy: CLLocationAccuracy,
         timestamp: Date
     ) {
-        // Do not use a low-quality fix to decide whether unsolicited audio is safe.
-        guard horizontalAccuracy >= 0,
-              horizontalAccuracy <= 200,
-              abs(timestamp.timeIntervalSinceNow) < 30 else { return }
+        guard LocationSafetyPolicy.acceptsFix(
+            latitude: latitude,
+            longitude: longitude,
+            horizontalAccuracyMeters: horizontalAccuracy,
+            timestamp: timestamp,
+            now: .now
+        ) else { return }
 
-        latestSpeed = speed >= 0 ? speed : nil
+        latestSpeed = speed >= 0 && speed.isFinite ? speed : nil
         latestLocationTimestamp = timestamp
+        latestLocationSnapshot = LocationSharePayload(
+            latitude: latitude,
+            longitude: longitude,
+            horizontalAccuracyMeters: horizontalAccuracy,
+            timestamp: timestamp
+        )
         onLocationUpdate?()
     }
 }

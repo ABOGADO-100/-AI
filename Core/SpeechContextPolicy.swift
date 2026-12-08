@@ -30,6 +30,22 @@ enum SpeechContextPolicy {
         return true
     }
 
+    static func shouldSuppressProactivePromptDuringOfflineFastTravel(
+        speed: Double?,
+        locationTimestamp: Date?,
+        networkAvailable: Bool,
+        now: Date,
+        threshold: Double = LocationSafetyPolicy.fastTravelThresholdMetersPerSecond
+    ) -> Bool {
+        LocationSafetyPolicy.shouldSuppressProactivePromptDuringOfflineFastTravel(
+            speed: speed,
+            locationTimestamp: locationTimestamp,
+            networkAvailable: networkAvailable,
+            now: now,
+            threshold: threshold
+        )
+    }
+
     static func isWithinSchoolQuietHours(
         now: Date,
         calendar: Calendar,

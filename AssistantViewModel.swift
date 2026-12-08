@@ -787,6 +787,7 @@ final class AssistantViewModel: ObservableObject {
     /// Runs proactive check-ins only while the app is visibly active.
     /// iOS may suspend the app in the background, so this is intentionally not an always-on service.
     func setAppIsActive(_ active: Bool) {
+        voiceManager.setAppIsActive(active)
         isAppInForeground = active
         foregroundTimer?.invalidate()
         foregroundTimer = nil
@@ -823,6 +824,9 @@ final class AssistantViewModel: ObservableObject {
               !speechInput.isListening,
               !isGeneratingProactivePrompt,
               !voiceManager.shouldSuppressAllProactivePrompts,
+              !voiceManager.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                networkAvailable: connectivityMonitor.status == .online
+              ),
               companionPreferences.isProactivePromptDue() else { return }
 
         isGeneratingProactivePrompt = true
@@ -864,6 +868,9 @@ final class AssistantViewModel: ObservableObject {
                   isAppInForeground,
                   companionPreferences.proactiveConversationEnabled,
                   !voiceManager.shouldSuppressAllProactivePrompts,
+                  !voiceManager.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                    networkAvailable: connectivityMonitor.status == .online
+                  ),
                   isConversationScopeCurrent(
                     conversationScope,
                     administratorSessionAtStart: administratorSessionAtStart,
