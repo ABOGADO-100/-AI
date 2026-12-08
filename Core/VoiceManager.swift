@@ -314,12 +314,16 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
 
         switch nextMode {
         case .standard:
+            locationManager.pausesLocationUpdatesAutomatically = true
             locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
             locationManager.distanceFilter = 10
         case .batterySaver:
+            locationManager.pausesLocationUpdatesAutomatically = true
             locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
             locationManager.distanceFilter = 100
         case .emergency:
+            // Do not let iOS suspend GPS updates while the emergency panel is visible.
+            locationManager.pausesLocationUpdatesAutomatically = false
             locationManager.desiredAccuracy = kCLLocationAccuracyBest
             locationManager.distanceFilter = kCLDistanceFilterNone
         }
