@@ -467,6 +467,10 @@ private struct SettingsView: View {
                     Button("長期記憶をすべて削除", role: .destructive) {
                         assistant.memoryStore.clear()
                     }
+
+                    Button("中期記憶をすべて削除", role: .destructive) {
+                        assistant.memoryStore.clearMediumTerm()
+                    }
                 }
 
                 Section("開発者モード") {
