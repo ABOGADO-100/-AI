@@ -9,7 +9,7 @@ enum AssistantMode: Equatable {
         switch self {
         case .local: return "ローカル"
         case .online: return "オンライン"
-        case .localWithOnlineFallback: return "ローカル優先（検索時のみ通信）"
+        case .localWithOnlineFallback: return "ローカル中心（オンライン機能あり）"
         }
     }
 }
