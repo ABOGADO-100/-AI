@@ -35,6 +35,11 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
 
+      - name: Run privacy policy regression checks
+        run: |
+          swiftc -parse-as-library Core/STLASecurityPolicy.swift Tests/PrivacyPolicyChecks.swift -o "$RUNNER_TEMP/stla-privacy-checks"
+          "$RUNNER_TEMP/stla-privacy-checks"
+
       - name: Build for generic iPhone device
         run: |
           set -o pipefail
