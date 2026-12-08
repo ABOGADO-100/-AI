@@ -193,9 +193,9 @@ struct ContentView: View {
 
                 do {
                     let response = try await session.translate(request.sourceText)
-                    assistant.completeConversationTranslation(response.targetText)
+                    assistant.completeConversationTranslation(response.targetText, requestID: request.id)
                 } catch {
-                    assistant.failConversationTranslation(error)
+                    assistant.failConversationTranslation(error, requestID: request.id)
                 }
             }
             .onAppear {
