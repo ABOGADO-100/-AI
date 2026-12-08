@@ -157,26 +157,57 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         latestSpeed = nil
     }
 
-    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        authorizationStatus = manager.authorizationStatus
-        if isEnabled && (authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse) {
-            manager.startUpdatingLocation()
+    nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let authorizationStatusRawValue = manager.authorizationStatus.rawValue
+        Task { @MainActor [weak self] in
+            guard let authorizationStatus = CLAuthorizationStatus(rawValue: authorizationStatusRawValue) else {
+                return
+            }
+            self?.handleAuthorizationChange(authorizationStatus)
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let location = locations.last else { return }
+
+        let speed = location.speed
+        let horizontalAccuracy = location.horizontalAccuracy
+        let timestamp = location.timestamp
+
+        Task { @MainActor [weak self] in
+            self?.handleLocationUpdate(
+                speed: speed,
+                horizontalAccuracy: horizontalAccuracy,
+                timestamp: timestamp
+            )
+        }
+    }
+
+    nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        Task { @MainActor [weak self] in
+            self?.latestSpeed = nil
+        }
+    }
+
+    private func handleAuthorizationChange(_ status: CLAuthorizationStatus) {
+        authorizationStatus = status
+        if isEnabled && (status == .authorizedAlways || status == .authorizedWhenInUse) {
+            locationManager.startUpdatingLocation()
         } else {
-            manager.stopUpdatingLocation()
+            locationManager.stopUpdatingLocation()
             latestSpeed = nil
         }
     }
 
-    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let location = locations.last,
-              location.horizontalAccuracy >= 0,
-              abs(location.timestamp.timeIntervalSinceNow) < 30 else { return }
+    private func handleLocationUpdate(
+        speed: CLLocationSpeed,
+        horizontalAccuracy: CLLocationAccuracy,
+        timestamp: Date
+    ) {
+        guard horizontalAccuracy >= 0,
+              abs(timestamp.timeIntervalSinceNow) < 30 else { return }
 
-        latestSpeed = location.speed >= 0 ? location.speed : nil
+        latestSpeed = speed >= 0 ? speed : nil
         onLocationUpdate?()
-    }
-
-    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
-        latestSpeed = nil
     }
 }
