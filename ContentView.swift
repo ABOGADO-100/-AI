@@ -317,6 +317,7 @@ private struct SettingsView: View {
     @State private var confirmsMemoryDeletion = false
     @State private var confirmsLearningDeletion = false
     @State private var learningRuleDraft = ""
+    @State private var learningRuleKind: AdaptiveLearningStore.RuleKind = .preference
     @State private var learningStatusMessage: String?
 
     private static func timeToday(minutes: Int) -> Date {
@@ -426,10 +427,18 @@ private struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
+                    Picker("学習メモの種類", selection: $learningRuleKind) {
+                        ForEach(AdaptiveLearningStore.RuleKind.allCases) { kind in
+                            Text(kind.displayName).tag(kind)
+                        }
+                    }
                     TextField("ストラに学習させる内容", text: $learningRuleDraft, axis: .vertical)
                         .lineLimit(2...4)
                     Button("学習メモを登録") {
-                        let succeeded = assistant.teachAdaptiveLearningRule(learningRuleDraft)
+                        let succeeded = assistant.teachAdaptiveLearningRule(
+                            learningRuleDraft,
+                            kind: learningRuleKind
+                        )
                         if succeeded {
                             learningRuleDraft = ""
                             learningStatusMessage = "学習メモを端末内に保存しました。"
