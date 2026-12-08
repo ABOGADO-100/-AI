@@ -512,6 +512,10 @@ final class AssistantViewModel: ObservableObject {
     }
 
     func startSpeechInput() {
+        guard isAppInForeground else {
+            speakerStatusMessage = "アプリが画面に表示されているときだけ音声入力できます。"
+            return
+        }
         avatarState = .listening
         avatarMood = .focused
         currentSpeakerRecognition = nil
@@ -583,7 +587,19 @@ final class AssistantViewModel: ObservableObject {
         foregroundTimer?.invalidate()
         foregroundTimer = nil
 
-        guard active, companionPreferences.proactiveConversationEnabled else { return }
+        guard active else {
+            // Do not leave microphone capture or spoken output running after
+            // the app loses the foreground. Unsent speech is discarded.
+            voiceManager.stop()
+            speechInput.discardCurrentSession()
+            hasPendingSpeechSpeakerResult = false
+            currentSpeakerRecognition = nil
+            avatarState = .idle
+            avatarMood = .calm
+            return
+        }
+
+        guard companionPreferences.proactiveConversationEnabled else { return }
 
         if companionPreferences.lastProactivePromptAt == nil {
             companionPreferences.recordProactivePrompt()
@@ -647,7 +663,11 @@ final class AssistantViewModel: ObservableObject {
             messages.append(AssistantMessage(role: .assistant, text: response))
             avatarState = .speaking
             avatarMood = companionPreferences.freenemyModeEnabled ? .playful : .curious
-            voiceManager.speak(response)
+            voiceManager.speakProactively(
+                response,
+                appIsForeground: isAppInForeground,
+                isListening: speechInput.isListening
+            )
             avatarState = .idle
         }
     }
