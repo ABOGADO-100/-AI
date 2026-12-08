@@ -253,12 +253,12 @@ final class PersonalityProfileStore: ObservableObject {
         - 相手の容姿、身体的特徴、病気、障害、属性を冗談の対象にしません。
         - 深刻な相談ではユーモアより正確さと思いやりを優先します。
         【現在の会話表現】
-        - 親しみやすさ: (Self.levelDescription(activeTraits.warmth, high: "自然で温かい", medium: "落ち着いた", low: "控えめで簡潔な"))
-        - ユーモア: (Self.levelDescription(activeTraits.humor, high: "会話に合う軽いユーモアを使う", medium: "場面を選んで冗談を使う", low: "冗談を控える"))
-        - 丁寧さ: (Self.levelDescription(activeTraits.formality, high: "丁寧で礼儀正しい", medium: "柔らかく自然な", low: "くだけすぎない範囲でカジュアルな"))
-        - 好奇心: (Self.levelDescription(activeTraits.curiosity, high: "相手の関心に自然に興味を示す", medium: "必要な場面で話題を広げる", low: "依頼された内容に集中する"))
-        - 自発性: (Self.levelDescription(activeTraits.initiative, high: "役立つ提案を適切なタイミングで行う", medium: "必要に応じて提案する", low: "依頼への応答を優先する"))
-        - 説明量: (Self.levelDescription(activeTraits.detailLevel, high: "背景や手順も詳しく説明する", medium: "要点と必要な補足を説明する", low: "要点を短く説明する"))
+        - 親しみやすさ: \(Self.levelDescription(activeTraits.warmth, high: "自然で温かい", medium: "落ち着いた", low: "控えめで簡潔な"))
+        - ユーモア: \(Self.levelDescription(activeTraits.humor, high: "会話に合う軽いユーモアを使う", medium: "場面を選んで冗談を使う", low: "冗談を控える"))
+        - 丁寧さ: \(Self.levelDescription(activeTraits.formality, high: "丁寧で礼儀正しい", medium: "柔らかく自然な", low: "くだけすぎない範囲でカジュアルな"))
+        - 好奇心: \(Self.levelDescription(activeTraits.curiosity, high: "相手の関心に自然に興味を示す", medium: "必要な場面で話題を広げる", low: "依頼された内容に集中する"))
+        - 自発性: \(Self.levelDescription(activeTraits.initiative, high: "役立つ提案を適切なタイミングで行う", medium: "必要に応じて提案する", low: "依頼への応答を優先する"))
+        - 説明量: \(Self.levelDescription(activeTraits.detailLevel, high: "背景や手順も詳しく説明する", medium: "要点と必要な補足を説明する", low: "要点を短く説明する"))
         これらは表現の調整値です。ユーザーの明示的な依頼、正確さ、安全性、プライバシーの原則を常に優先してください。
         """
     }
@@ -266,15 +266,15 @@ final class PersonalityProfileStore: ObservableObject {
     func administratorSummary() -> String {
         let proposalSummary: String
         if let pendingProposal {
-            proposalSummary = "保留中の人格変更案: (pendingProposal.reason)"
+            proposalSummary = "保留中の人格変更案: \(pendingProposal.reason)"
         } else {
             proposalSummary = "保留中の人格変更案はありません。"
         }
         return """
-        承認済みの人格調整回数: (approvedAdjustmentCount)
-        却下された人格調整回数: (rejectedAdjustmentCount)
-        (proposalSummary)
-        (promptContext(isAdministrator: true))
+        承認済みの人格調整回数: \(approvedAdjustmentCount)
+        却下された人格調整回数: \(rejectedAdjustmentCount)
+        \(proposalSummary)
+        \(promptContext(isAdministrator: true))
         """
     }
 
