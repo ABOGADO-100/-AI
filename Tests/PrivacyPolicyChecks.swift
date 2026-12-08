@@ -442,6 +442,6 @@ struct PrivacyPolicyChecks {
             "Adaptive learning storage failure was not surfaced"
         )
 
-        print("Privacy, search, memory, speech, response-cancellation, and adaptive-learning checks passed: \(cases.count + 67) assertions")
+        print("Privacy, search, memory, speech, response-cancellation, and adaptive-learning checks passed: \(cases.count + 70) assertions")
     }
 }
