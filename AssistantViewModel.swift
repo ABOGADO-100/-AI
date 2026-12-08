@@ -346,6 +346,18 @@ final class AssistantViewModel: ObservableObject {
             let mediumTermContext = isAdministrator && !isDailyRecapRequest ? memoryStore.mediumTermContext() : ""
             let dailyMemoryContext = isAdministrator && isDailyRecapRequest ? memoryStore.dailyMediumTermContext() : ""
             let humorContext = isAdministrator ? memoryStore.humorContext() : ""
+            let wrappedMemoryContext = memoryContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                memoryContext, source: "管理者の長期記憶", maxCharacters: 5_000
+            )
+            let wrappedMediumTermContext = mediumTermContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                mediumTermContext, source: "管理者の中期記憶", maxCharacters: 4_000
+            )
+            let wrappedDailyMemoryContext = dailyMemoryContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                dailyMemoryContext, source: "管理者の当日中期記憶", maxCharacters: 4_000
+            )
+            let wrappedHumorContext = humorContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+                humorContext, source: "管理者のユーモア記憶", maxCharacters: 4_000
+            )
             let learningContext = isAdministrator && companionPreferences.selfLearningEnabled
                 ? adaptiveLearningStore.learningContext()
                 : ""
@@ -846,8 +858,14 @@ final class AssistantViewModel: ObservableObject {
         let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
         let conversationScope: AIConversationScope = isAdministrator ? .administrator : .guest
         let conversationGenerationAtStart = conversationScopeGeneration
-        let recentContext = isAdministrator ? memoryStore.mediumTermContext() : ""
-        let humorContext = isAdministrator ? memoryStore.humorContext() : ""
+        let rawRecentContext = isAdministrator ? memoryStore.mediumTermContext() : ""
+        let rawHumorContext = isAdministrator ? memoryStore.humorContext() : ""
+        let recentContext = rawRecentContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+            rawRecentContext, source: "管理者の中期記憶（自発会話用）", maxCharacters: 3_000
+        )
+        let humorContext = rawHumorContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
+            rawHumorContext, source: "管理者のユーモア記憶（自発会話用）", maxCharacters: 3_000
+        )
         let prompt = """
         あなたはストラです。ユーザーに自分から自然に話しかける短い一言を日本語で作ってください。
         1〜2文で、質問・雑学・軽い冗談・前の会話への自然な言及のいずれかを選び、毎回同じ型にしないでください。
