@@ -236,6 +236,9 @@ struct ContentView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 assistant.setAppIsActive(newPhase == .active)
+                if newPhase == .background {
+                    assistant.lockAdministratorSessionForBackground()
+                }
                 if newPhase == .active {
                     consumeShortcutPromptIfPresent()
                 }
@@ -638,7 +641,7 @@ private struct AdministratorView: View {
                         .disabled(authenticating)
                     }
                 } else {
-                    Text("管理者セッションは時間経過では失効しません。")
+                    Text("利用中は時間経過で自動失効しませんが、アプリをバックグラウンドへ移すと自動ロックします。再開時はiPhone本体の本人確認と声の照合が必要です。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
