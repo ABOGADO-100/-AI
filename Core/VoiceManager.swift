@@ -218,6 +218,13 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
 
     func setForegroundActive(_ active: Bool) {
         isForegroundActive = active
+        if !active {
+            // Drop the last coordinate on leaving the foreground. A fix from
+            // before a background interval must never be shown as current.
+            latestSpeed = nil
+            latestLocationTimestamp = nil
+            latestLocationSnapshot = nil
+        }
         reconcileTracking()
     }
 
@@ -243,6 +250,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
             stopLocationUpdates()
             latestSpeed = nil
             latestLocationTimestamp = nil
+            latestLocationSnapshot = nil
             onLocationUpdate?()
         @unknown default:
             stopLocationUpdates()
@@ -309,7 +317,9 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         horizontalAccuracy: CLLocationAccuracy,
         timestamp: Date
     ) {
-        guard LocationSafetyPolicy.acceptsFix(
+        guard isEnabled,
+              isForegroundActive,
+              LocationSafetyPolicy.acceptsFix(
             latitude: latitude,
             longitude: longitude,
             horizontalAccuracyMeters: horizontalAccuracy,
