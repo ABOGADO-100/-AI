@@ -202,6 +202,14 @@ final class SpeechInputManager: NSObject, ObservableObject {
         guard speakerSessionID == sessionID else { return }
 
         if collector.pendingWindowCount > 0 || Task.isCancelled {
+            // Invalidate every queued window so a late result cannot upgrade
+            // this timed-out session from ambiguous to a recognized speaker.
+            speakerSessionID = nil
+            speakerWindowHandler = nil
+            speakerWindowResults.removeAll(keepingCapacity: false)
+            detectedParticipantLabels.removeAll(keepingCapacity: false)
+            sawUnknownSpeakerWindow = false
+            sawAmbiguousSpeakerWindow = false
             sessionSpeakerRecognition = .ambiguous
             speakerRecognitionStatus = "話者確認が完了しなかったため、第三者として扱います。"
         } else {
