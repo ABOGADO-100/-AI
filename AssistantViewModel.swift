@@ -646,6 +646,12 @@ final class AssistantViewModel: ObservableObject {
     }
 
 
+    /// Locks administrator-only data when iOS sends the app to the background.
+    /// Returning to the app requires device-owner and voice verification again.
+    func lockAdministratorSessionForBackground() {
+        administratorAuthenticator.lock()
+    }
+
     /// Runs proactive check-ins only while the app is visibly active.
     /// iOS may suspend the app in the background, so this is intentionally not an always-on service.
     func setAppIsActive(_ active: Bool) {
