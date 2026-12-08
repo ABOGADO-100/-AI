@@ -216,6 +216,8 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         Task { @MainActor [weak self] in
             self?.latestSpeed = nil
+            self?.latestLocationTimestamp = nil
+            self?.onLocationUpdate?()
         }
     }
 
@@ -235,7 +237,9 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         horizontalAccuracy: CLLocationAccuracy,
         timestamp: Date
     ) {
+        // Do not use a low-quality fix to decide whether unsolicited audio is safe.
         guard horizontalAccuracy >= 0,
+              horizontalAccuracy <= 200,
               abs(timestamp.timeIntervalSinceNow) < 30 else { return }
 
         latestSpeed = speed >= 0 ? speed : nil
