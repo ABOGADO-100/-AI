@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import LocalAuthentication
 
 @MainActor
 final class AdministratorAuthenticator: ObservableObject {
@@ -15,6 +16,13 @@ final class AdministratorAuthenticator: ObservableObject {
     func authenticate() async -> Bool {
         guard voiceIdentityManager.isEnrolled else {
             errorMessage = "管理者の声がまだ登録されていません。先に管理者の声を登録してください。"
+            return false
+        }
+
+        guard await verifyDeviceOwner(
+            reason: "STLAの管理者専用情報を開くため、iPhoneの本人確認を行います。"
+        ) else {
+            clearAdministratorSession()
             return false
         }
 
@@ -40,6 +48,13 @@ final class AdministratorAuthenticator: ObservableObject {
     func enrollAdministratorVoice() async -> Bool {
         guard !voiceIdentityManager.isEnrolled else {
             errorMessage = "管理者の声はすでに登録されています。"
+            return false
+        }
+
+        guard await verifyDeviceOwner(
+            reason: "STLAの管理者を登録するため、iPhoneの本人確認を行います。"
+        ) else {
+            clearAdministratorSession()
             return false
         }
 
@@ -138,14 +153,45 @@ final class AdministratorAuthenticator: ObservableObject {
             return
         }
 
-        voiceIdentityManager.removeEnrollment()
-        clearAdministratorSession()
-        errorMessage = nil
+        do {
+            try voiceIdentityManager.removeAllVoiceProfiles()
+            clearAdministratorSession()
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     func lock() {
         clearAdministratorSession()
         errorMessage = nil
+    }
+
+    private func verifyDeviceOwner(reason: String) async -> Bool {
+        let context = LAContext()
+        context.localizedFallbackTitle = "パスコードを使用"
+
+        var policyError: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+            errorMessage = "管理者認証にはiPhoneの画面ロック（パスコードまたはFace ID/Touch ID）が必要です。設定してから再度お試しください。"
+            return false
+        }
+
+        do {
+            let authenticated = try await context.evaluatePolicy(
+                .deviceOwnerAuthentication,
+                localizedReason: reason
+            )
+            guard authenticated else {
+                errorMessage = "iPhone本体の本人確認が完了しませんでした。"
+                return false
+            }
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "iPhone本体の本人確認がキャンセルされたか、完了しませんでした。"
+            return false
+        }
     }
 
     private func establishAdministratorSession() {
