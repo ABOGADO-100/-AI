@@ -227,7 +227,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
         if participants.count > 1 {
             let participantList = participants.joined(separator: "・")
             sessionSpeakerRecognition = .ambiguous
-            speakerRecognitionStatus = "複数の登録者の声を検出しました（(participantList)）。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
+            speakerRecognitionStatus = "複数の登録者の声を検出しました（\(participantList)）。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
             return
         }
 
@@ -258,7 +258,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
         case .administrator:
             speakerRecognitionStatus = "複数区間で管理者の声と一致する候補を確認しました。"
         case .knownPerson(let person):
-            speakerRecognitionStatus = "(person.displayName)さん（(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
+            speakerRecognitionStatus = "\(person.displayName)さん（\(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
         case .unknown, .ambiguous:
             speakerRecognitionStatus = "第三者として扱います。"
         }
