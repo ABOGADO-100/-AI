@@ -92,16 +92,13 @@ final class VoiceSettings: ObservableObject {
     }
 
     func isWithinSchoolQuietHours(now: Date = .now, calendar: Calendar = .current) -> Bool {
-        guard schoolQuietHoursEnabled else { return false }
-        let weekday = calendar.component(.weekday, from: now)
-        guard (2...6).contains(weekday) else { return false }
-
-        let components = calendar.dateComponents([.hour, .minute], from: now)
-        let current = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-        if schoolQuietStartMinutes <= schoolQuietEndMinutes {
-            return current >= schoolQuietStartMinutes && current < schoolQuietEndMinutes
-        }
-        return current >= schoolQuietStartMinutes || current < schoolQuietEndMinutes
+        SpeechContextPolicy.isWithinSchoolQuietHours(
+            now: now,
+            calendar: calendar,
+            enabled: schoolQuietHoursEnabled,
+            startMinutes: schoolQuietStartMinutes,
+            endMinutes: schoolQuietEndMinutes
+        )
     }
 
     private enum Keys {
