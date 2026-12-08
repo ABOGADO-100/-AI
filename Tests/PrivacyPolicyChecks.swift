@@ -592,10 +592,19 @@ struct PrivacyPolicyChecks {
         defer { try? FileManager.default.removeItem(at: personalityDirectory) }
         let personalityStore = PersonalityProfileStore(storageDirectory: personalityDirectory)
         let baselineGuestContext = personalityStore.promptContext(isAdministrator: false)
+        let baselineAdminContext = personalityStore.promptContext(isAdministrator: true)
         precondition(
             baselineGuestContext.contains("名前は「ストラ」")
-                && baselineGuestContext.contains("安全、認証、プライバシー"),
-            "Stable personality identity and principles were missing"
+                && baselineGuestContext.contains("安全、認証、プライバシー")
+                && baselineGuestContext.contains("自然で温かい")
+                && baselineGuestContext.contains("会話に合う軽いユーモアを使う")
+                && !baselineGuestContext.contains("Self.levelDescription"),
+            "Stable personality identity or interpolated style values were missing"
+        )
+        precondition(
+            baselineAdminContext.contains("承認済みの人格調整回数: 0")
+                && baselineAdminContext.contains("保留中の人格変更案はありません。"),
+            "Administrator personality summary did not interpolate stored values"
         )
 
         var proposedTraits = PersonalityProfileStore.Traits.baseline
@@ -619,6 +628,12 @@ struct PrivacyPolicyChecks {
         precondition(
             personalityStore.traits == PersonalityProfileStore.Traits.baseline,
             "A pending proposal changed the active personality before approval"
+        )
+        precondition(
+            personalityStore.administratorSummary().contains(
+                "保留中の人格変更案: 説明の詳しさを増やし、ユーモアを控える"
+            ),
+            "Pending personality proposal reason was not interpolated"
         )
         precondition(
             personalityStore.approveProposal(
@@ -648,6 +663,18 @@ struct PrivacyPolicyChecks {
         precondition(
             personalityStore.approvedAdjustmentCount == 1,
             "Approved personality adjustment was not counted"
+        )
+        let adjustedAdminContext = personalityStore.promptContext(isAdministrator: true)
+        let stillBaselineGuestContext = personalityStore.promptContext(isAdministrator: false)
+        precondition(
+            adjustedAdminContext.contains("冗談を控える")
+                && adjustedAdminContext.contains("背景や手順も詳しく説明する"),
+            "Approved personality traits were not reflected in administrator context"
+        )
+        precondition(
+            stillBaselineGuestContext.contains("会話に合う軽いユーモアを使う")
+                && !stillBaselineGuestContext.contains("冗談を控える"),
+            "Administrator's adjusted personality leaked into guest context"
         )
         let reloadedPersonalityStore = PersonalityProfileStore(storageDirectory: personalityDirectory)
         precondition(
