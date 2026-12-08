@@ -29,7 +29,7 @@ final class VoiceManager: ObservableObject {
         return true
     }
 
-    let contextSettings = VoiceSettings()
+    @Published var contextSettings = VoiceSettings()
     private let synthesizer = AVSpeechSynthesizer()
     private let environmentMonitor = SpeechEnvironmentMonitor()
     private var settingsObservation: AnyCancellable?
