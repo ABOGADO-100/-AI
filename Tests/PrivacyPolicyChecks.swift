@@ -593,6 +593,7 @@ struct PrivacyPolicyChecks {
         let personalityStore = PersonalityProfileStore(storageDirectory: personalityDirectory)
         let baselineGuestContext = personalityStore.promptContext(isAdministrator: false)
         let baselineAdminContext = personalityStore.promptContext(isAdministrator: true)
+        let baselineAdminSummary = personalityStore.administratorSummary()
         precondition(
             baselineGuestContext.contains("名前は「ストラ」")
                 && baselineGuestContext.contains("安全、認証、プライバシー")
@@ -601,14 +602,10 @@ struct PrivacyPolicyChecks {
                 && !baselineGuestContext.contains("Self.levelDescription"),
             "Stable personality identity or interpolated style values were missing"
         )
-        print("PERSONALITY ADMIN SUMMARY: \\(baselineAdminContext.debugDescription)")
         precondition(
-            baselineAdminContext.contains("承認済みの人格調整回数:"),
-            "Administrator personality summary omitted the approved adjustment count: \\(baselineAdminContext.debugDescription); published count=\\(personalityStore.approvedAdjustmentCount)"
-        )
-        precondition(
-            baselineAdminContext.contains("保留中の人格変更案はありません。"),
-            "Administrator personality summary omitted the pending-proposal status"
+            baselineAdminSummary.contains("承認済みの人格調整回数: 0")
+                && baselineAdminSummary.contains("保留中の人格変更案はありません。"),
+            "Administrator personality summary did not interpolate stored values"
         )
 
         var proposedTraits = PersonalityProfileStore.Traits.baseline
