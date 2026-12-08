@@ -19,16 +19,20 @@ final class AdministratorAuthenticator: ObservableObject {
             return false
         }
 
-        guard await verifyDeviceOwner(
+        let deviceOwnerVerified = await verifyDeviceOwner(
             reason: "STLAの管理者専用情報を開くため、iPhoneの本人確認を行います。"
-        ) else {
+        )
+        guard deviceOwnerVerified else {
             clearAdministratorSession()
             return false
         }
 
         do {
             let matched = try await voiceIdentityManager.verify()
-            guard matched else {
+            guard STLASecurityPolicy.canGrantAdministratorAccess(
+                deviceOwnerVerified: deviceOwnerVerified,
+                administratorVoiceMatched: matched
+            ) else {
                 clearAdministratorSession()
                 errorMessage = "管理者の声として確認できませんでした。"
                 return false
@@ -44,7 +48,7 @@ final class AdministratorAuthenticator: ObservableObject {
     }
 
     // First-time voice enrollment is a local setup action. After enrollment,
-    // all administrator verification is performed by voice.
+    // every administrator verification combines device-owner authentication and voice matching.
     func enrollAdministratorVoice() async -> Bool {
         guard !voiceIdentityManager.isEnrolled else {
             errorMessage = "管理者の声はすでに登録されています。"
@@ -171,8 +175,7 @@ final class AdministratorAuthenticator: ObservableObject {
         let context = LAContext()
         context.localizedFallbackTitle = "パスコードを使用"
 
-        var policyError: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &policyError) else {
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
             errorMessage = "管理者認証にはiPhoneの画面ロック（パスコードまたはFace ID/Touch ID）が必要です。設定してから再度お試しください。"
             return false
         }
