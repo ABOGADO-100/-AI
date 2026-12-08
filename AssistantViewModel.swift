@@ -23,6 +23,7 @@ final class AssistantViewModel: ObservableObject {
     private var foregroundTimer: Timer?
     private var isAppInForeground = false
     private var isGeneratingProactivePrompt = false
+    private var activeMiniGames: [AIConversationScope: String] = [:]
 
     @Published private(set) var avatarMood: AvatarMood = .calm
     @Published private(set) var latestResponseFeedback: String?
@@ -75,11 +76,12 @@ final class AssistantViewModel: ObservableObject {
             .filter { !$0 }
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.engine.resetConversation(for: .administrator)
+                guard let self else { return }
+                self.engine.resetConversation(for: .administrator)
+                self.activeMiniGames[.administrator] = nil
             }
             .store(in: &childObservations)
 
-        companionPreferences.activeMiniGame = nil
         actionRegistry.register(OpenSettingsAction())
         actionRegistry.register(ProtectedExampleAction())
     }
@@ -104,7 +106,6 @@ final class AssistantViewModel: ObservableObject {
         inputText = ""
         messages.append(AssistantMessage(role: .user, text: input))
         latestResponseFeedback = nil
-        let gameDirective = updateMiniGameState(for: input)
         let isDailyRecapRequest = isDailyRecapRequestText(input)
         let isDiscoveryRequest = isDiscoveryRequestText(input)
         let isSelfReviewRequest = isSelfReviewRequestText(input)
@@ -123,6 +124,11 @@ final class AssistantViewModel: ObservableObject {
         if let recognizedSpeaker {
             administratorAuthenticator.applySpeakerRecognition(recognizedSpeaker)
         }
+
+        let isAdministratorAtStart = administratorAuthenticator.isAuthenticated
+        let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
+        let conversationScope: AIConversationScope = isAdministratorAtStart ? .administrator : .guest
+        let gameDirective = updateMiniGameState(for: input, scope: conversationScope)
 
         if handleSocialMediaCommand(input) {
             return
@@ -162,9 +168,7 @@ final class AssistantViewModel: ObservableObject {
 
         Task {
             let responseStartedAt = Date()
-            let isAdministrator = administratorAuthenticator.isAuthenticated
-            let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
-            let conversationScope: AIConversationScope = isAdministrator ? .administrator : .guest
+            let isAdministrator = isAdministratorAtStart
             let knownPerson: KnownPersonSummary?
             if !isAdministrator, case let .knownPerson(person)? = recognizedSpeaker {
                 knownPerson = person
@@ -561,35 +565,35 @@ final class AssistantViewModel: ObservableObject {
         ["雑学", "何か面白い話", "暇", "ストラの興味", "おすすめの話題"].contains { input.contains($0) }
     }
 
-    private func updateMiniGameState(for input: String) -> String? {
+    private func updateMiniGameState(for input: String, scope: AIConversationScope) -> String? {
         let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if normalized.contains("ゲーム終了") || normalized.contains("ゲームを終わ") || normalized == "終了" {
-            companionPreferences.activeMiniGame = nil
+            activeMiniGames[scope] = nil
             return "ユーザーがゲーム終了を希望しました。ゲームを終了し、通常会話へ戻してください。"
         }
 
         if normalized == "しりとり" || normalized.contains("しりとりしよう") || normalized.contains("しりとりをしよう") {
-            companionPreferences.activeMiniGame = "しりとり"
+            activeMiniGames[scope] = "しりとり"
             return "しりとりを開始してください。日本語の一般的なルールを使い、1回に1語ずつ交互に出してください。「ん」で終わる語を出したら負けです。ユーザーが楽しめる軽いツッコミは歓迎ですが、勝敗で相手を侮辱しないでください。"
         }
 
         if normalized.contains("クイズしよう") || normalized.contains("クイズ開始") || normalized == "クイズ" {
-            companionPreferences.activeMiniGame = "クイズ"
+            activeMiniGames[scope] = "クイズ"
             return "クイズを開始してください。難易度を一度に一問ずつ調整し、回答後に正誤と短い解説を示してください。"
         }
 
         if normalized.contains("なぞなぞしよう") || normalized.contains("なぞなぞ開始") || normalized == "なぞなぞ" {
-            companionPreferences.activeMiniGame = "なぞなぞ"
+            activeMiniGames[scope] = "なぞなぞ"
             return "なぞなぞを開始してください。一度に一問だけ出し、答えをすぐに明かさず、ヒントを段階的に出してください。"
         }
 
         if normalized.contains("推理ゲーム") || normalized.contains("水平思考ゲーム") {
-            companionPreferences.activeMiniGame = "推理ゲーム"
+            activeMiniGames[scope] = "推理ゲーム"
             return "安全で日常的な題材の推理ゲームを開始してください。危険行為や犯罪の実行手順を扱わず、謎解きとして楽しめる内容にしてください。"
         }
 
-        guard let activeGame = companionPreferences.activeMiniGame else { return nil }
+        guard let activeGame = activeMiniGames[scope] else { return nil }
         switch activeGame {
         case "しりとり":
             return "しりとり継続中です。直前の単語を会話履歴から確認し、ルールを守って1語だけ返してください。"
@@ -600,7 +604,7 @@ final class AssistantViewModel: ObservableObject {
         case "推理ゲーム":
             return "推理ゲーム継続中です。安全な架空の謎解きを続け、答えを一度に明かさないでください。"
         default:
-            companionPreferences.activeMiniGame = nil
+            activeMiniGames[scope] = nil
             return nil
         }
     }
