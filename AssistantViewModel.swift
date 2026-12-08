@@ -160,7 +160,8 @@ final class AssistantViewModel: ObservableObject {
 
     func send() {
         let input = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, !isProcessing else { return }
+        guard !input.isEmpty, !isProcessing,
+              !speechInput.isFinalizingSpeakerAnalysis else { return }
 
         inputText = ""
         latestResponseFeedback = nil
@@ -531,7 +532,8 @@ final class AssistantViewModel: ObservableObject {
     }
 
     func identifyCurrentSpeaker() {
-        guard isAppInForeground, !isProcessing, !speechInput.isListening else { return }
+        guard isAppInForeground, !isProcessing, !speechInput.isListening,
+              !speechInput.isFinalizingSpeakerAnalysis else { return }
 
         voiceManager.stop()
         speakerStatusMessage = "声を確認しています。登録済みの相手が3秒ほど話してください。"
@@ -563,8 +565,8 @@ final class AssistantViewModel: ObservableObject {
             speakerStatusMessage = "アプリが画面に表示されているときだけ音声入力できます。"
             return
         }
-        guard !isProcessing else {
-            speakerStatusMessage = "ストラの応答を停止してから音声入力を開始してください。"
+        guard !isProcessing, !speechInput.isFinalizingSpeakerAnalysis else {
+            speakerStatusMessage = "ストラの応答または話者確認の整理が終わってから音声入力を開始してください。"
             return
         }
         voiceManager.stop()
@@ -586,16 +588,23 @@ final class AssistantViewModel: ObservableObject {
     func stopSpeechInput() {
         let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         speechInput.stopListening()
-        if !transcript.isEmpty {
-            inputText = transcript
-            hasPendingSpeechSpeakerResult = true
-        } else {
-            hasPendingSpeechSpeakerResult = false
-        }
         currentSpeakerRecognition = nil
-        speakerStatusMessage = speechInput.speakerRecognitionStatus
         avatarState = .idle
         avatarMood = .calm
+
+        Task { [weak self] in
+            guard let self else { return }
+            await speechInput.waitForSpeakerAnalysisToFinish()
+            guard isAppInForeground else { return }
+
+            if !transcript.isEmpty {
+                inputText = transcript
+                hasPendingSpeechSpeakerResult = true
+            } else {
+                hasPendingSpeechSpeakerResult = false
+            }
+            speakerStatusMessage = speechInput.speakerRecognitionStatus
+        }
     }
 
     func useSpeechTranscript() {
