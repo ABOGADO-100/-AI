@@ -317,6 +317,47 @@ struct PrivacyPolicyChecks {
         precondition(store.memories.count == 1, "Long-term memory was not stored")
         precondition(store.mediumTermMemories.count == 1, "Medium-term memory was not stored")
 
+        // Normalized duplicate detection avoids repeated memories caused by punctuation/spacing.
+        let dedupDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Memory-Dedup-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dedupDirectory) }
+        let dedupStore = MemoryStore(storageDirectory: dedupDirectory, now: { testNow })
+        dedupStore.add("  岩手県の地域活性化に関心がある。 ")
+        let dedupID = dedupStore.memories[0].id
+        dedupStore.add("岩手県の地域活性化に関心がある", kind: .preference)
+        precondition(dedupStore.memories.count == 1, "Punctuation variant created a duplicate long-term memory")
+        precondition(dedupStore.memories[0].id == dedupID, "Duplicate merge changed the original memory identity")
+        precondition(dedupStore.memories[0].useCount == 1, "Duplicate merge did not increase usage metadata")
+        precondition(dedupStore.memories[0].kind == .preference, "Duplicate merge did not preserve the stronger preference category")
+        dedupStore.addMediumTerm("今週の課題を進める。")
+        dedupStore.addMediumTerm("今週の課題を進める")
+        precondition(dedupStore.mediumTermMemories.count == 1, "Punctuation variant created a duplicate medium-term memory")
+        precondition(dedupStore.mediumTermMemories[0].useCount == 1, "Medium-term duplicate usage was not updated")
+        dedupStore.add("別の記憶")
+        precondition(
+            !dedupStore.update(id: dedupID, to: "岩手県の地域活性化に関心がある"),
+            "Memory update accepted a punctuation-normalized duplicate"
+        )
+        dedupStore.forget("岩手県の地域活性化に関心がある。")
+        precondition(
+            dedupStore.memories.count == 1 && dedupStore.memories[0].text == "別の記憶",
+            "Normalized exact deletion did not remove only the requested memory"
+        )
+
+        // A durable preference should outrank a newer generic note when context is limited.
+        var rankingNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let rankingDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Memory-Ranking-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: rankingDirectory) }
+        let rankingStore = MemoryStore(storageDirectory: rankingDirectory, now: { rankingNow })
+        rankingStore.add("長期的な回答の好み", kind: .preference)
+        rankingNow = rankingNow.addingTimeInterval(30 * 24 * 60 * 60)
+        rankingStore.add("一時的な一般メモ", kind: .general)
+        precondition(
+            rankingStore.context(limit: 1).contains("長期的な回答の好み"),
+            "Long-term preference was not prioritized over a newer generic note"
+        )
+
         let longTermID = store.memories[0].id
         let originalCreatedAt = store.memories[0].createdAt
         let mediumTermID = store.mediumTermMemories[0].id
