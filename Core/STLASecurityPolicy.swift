@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 enum STLASecurityPolicy {
-    private static let emailPattern = #"(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9.-])"#
+    private static let emailPattern = #"(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9-])"#
     private static let phonePattern = #"(?<!\d)(?:0\d{1,4}[- ]?\d{1,4}[- ]?\d{3,4})(?!\d)"#
     private static let paymentCardPattern = #"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"#
     private static let bearerTokenPattern = #"(?i)(?<![A-Z0-9])Bearer\s+[A-Z0-9._~+/-]{12,}(?![A-Z0-9])"#
