@@ -50,6 +50,14 @@ final class CompanionPreferences: ObservableObject {
         didSet { defaults.set(dailyRecapEnabled, forKey: Keys.dailyRecap) }
     }
 
+    @Published var selfLearningEnabled: Bool {
+        didSet { defaults.set(selfLearningEnabled, forKey: Keys.selfLearningEnabled) }
+    }
+
+    @Published var onDeviceDeepLearningEnabled: Bool {
+        didSet { defaults.set(onDeviceDeepLearningEnabled, forKey: Keys.onDeviceDeepLearningEnabled) }
+    }
+
     @Published var developerModeEnabled: Bool {
         didSet { defaults.set(developerModeEnabled, forKey: Keys.developerMode) }
     }
@@ -88,6 +96,8 @@ final class CompanionPreferences: ObservableObject {
         eveningReminderEnabled = defaults.object(forKey: Keys.eveningReminder) as? Bool ?? false
         freenemyModeEnabled = defaults.object(forKey: Keys.freenemyMode) as? Bool ?? true
         dailyRecapEnabled = defaults.object(forKey: Keys.dailyRecap) as? Bool ?? true
+        selfLearningEnabled = defaults.object(forKey: Keys.selfLearningEnabled) as? Bool ?? true
+        onDeviceDeepLearningEnabled = defaults.object(forKey: Keys.onDeviceDeepLearningEnabled) as? Bool ?? true
         developerModeEnabled = defaults.object(forKey: Keys.developerMode) as? Bool ?? false
 
         assistantResponseCount = defaults.object(forKey: Keys.responseCount) as? Int ?? 0
@@ -205,6 +215,8 @@ final class CompanionPreferences: ObservableObject {
         static let eveningReminderNotification = "stla.eveningReminder"
         static let freenemyMode = "stla.freenemyModeEnabled"
         static let dailyRecap = "stla.dailyRecapEnabled"
+        static let selfLearningEnabled = "stla.selfLearningEnabled"
+        static let onDeviceDeepLearningEnabled = "stla.onDeviceDeepLearningEnabled"
         static let developerMode = "stla.developerModeEnabled"
         static let activeMiniGame = "stla.activeMiniGame"
         static let lastProactivePromptAt = "stla.lastProactivePromptAt"
