@@ -50,6 +50,34 @@ struct PrivacyPolicyChecks {
         precondition(!redacted.contains("管理者情報"), "Third-party response redaction failed")
         precondition(redacted.contains("一般向けの案内です。"), "Safe response text was removed")
 
-        print("Privacy policy regression checks passed: \(cases.count + 2) assertions")
+        let trustedResult = OnlineSearchResult(
+            id: "trusted",
+            title: "公式資料",
+            snippet: "根拠となる説明です。",
+            url: URL(string: "https://example.com/official")
+        )
+        let unsafeURLResult = OnlineSearchResult(
+            id: "unsafe",
+            title: "不正なリンクを含む結果",
+            snippet: "追加の説明です。",
+            url: URL(string: "javascript:alert(1)")
+        )
+        let summarized = OnlineSearchFormatter.format(
+            query: "STLA",
+            results: [trustedResult, unsafeURLResult],
+            summary: "要点の要約です。[1]"
+        )
+        precondition(summarized.contains("要点の要約です。[1]"), "Search summary was not included")
+        precondition(summarized.contains("https://example.com/official"), "HTTPS source URL was omitted")
+        precondition(!summarized.contains("javascript:"), "Unsafe source URL was displayed")
+
+        let unsummarized = OnlineSearchFormatter.format(
+            query: "STLA",
+            results: [trustedResult],
+            summary: nil
+        )
+        precondition(unsummarized.contains("根拠となる説明です。"), "Raw result fallback was not preserved")
+
+        print("Privacy and online-search regression checks passed: \(cases.count + 6) assertions")
     }
 }
