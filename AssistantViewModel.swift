@@ -196,16 +196,16 @@ final class AssistantViewModel: ObservableObject {
             pendingOnlineSearch = request
 
             guard connectivityMonitor.status != .offline else {
-                failOnlineSearch(URLError(.notConnectedToInternet))
+                failOnlineSearch(URLError(.notConnectedToInternet), requestID: request.id)
                 return
             }
 
             Task {
                 do {
                     let results = try await onlineSearchProvider.search(query: request.query)
-                    completeOnlineSearch(results)
+                    completeOnlineSearch(results, requestID: request.id)
                 } catch {
-                    failOnlineSearch(error)
+                    failOnlineSearch(error, requestID: request.id)
                 }
             }
             return
@@ -353,8 +353,8 @@ final class AssistantViewModel: ObservableObject {
         return true
     }
 
-    func completeOnlineSearch(_ results: [OnlineSearchResult]) {
-        guard let request = pendingOnlineSearch else { return }
+    func completeOnlineSearch(_ results: [OnlineSearchResult], requestID: UUID) {
+        guard let request = pendingOnlineSearch, request.id == requestID else { return }
 
         pendingOnlineSearch = nil
         guard isConversationScopeCurrent(
@@ -375,8 +375,8 @@ final class AssistantViewModel: ObservableObject {
         avatarState = .idle
     }
 
-    func failOnlineSearch(_ error: Error) {
-        guard let request = pendingOnlineSearch else { return }
+    func failOnlineSearch(_ error: Error, requestID: UUID) {
+        guard let request = pendingOnlineSearch, request.id == requestID else { return }
 
         pendingOnlineSearch = nil
         guard isConversationScopeCurrent(
@@ -398,8 +398,8 @@ final class AssistantViewModel: ObservableObject {
         avatarState = .idle
     }
 
-    func completeConversationTranslation(_ translatedText: String) {
-        guard let request = pendingConversationTranslation else { return }
+    func completeConversationTranslation(_ translatedText: String, requestID: UUID) {
+        guard let request = pendingConversationTranslation, request.id == requestID else { return }
 
         pendingConversationTranslation = nil
         guard isConversationScopeCurrent(
@@ -423,8 +423,8 @@ final class AssistantViewModel: ObservableObject {
         avatarState = .idle
     }
 
-    func failConversationTranslation(_ error: Error) {
-        guard let request = pendingConversationTranslation else { return }
+    func failConversationTranslation(_ error: Error, requestID: UUID) {
+        guard let request = pendingConversationTranslation, request.id == requestID else { return }
 
         pendingConversationTranslation = nil
         guard isConversationScopeCurrent(
