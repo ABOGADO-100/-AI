@@ -309,7 +309,7 @@ final class MemoryStore: ObservableObject {
 
         var mediumTermChanged = false
         mediumTermMemories = mediumTermMemories.map { memory in
-            guard targets.contains(memory.text.lowercased()) else { return memory }
+            guard targets.contains(Self.normalizedMemoryKey(memory.text)) else { return memory }
             mediumTermChanged = true
             return Memory(
                 id: memory.id,
