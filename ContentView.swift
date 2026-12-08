@@ -300,6 +300,7 @@ private struct CurrentLocationSafetyView: View {
     @ObservedObject var voiceManager: VoiceManager
     let connectivityStatus: ConnectivityMonitor.Status
     @State private var cameraPosition: MapCameraPosition = .automatic
+    @StateObject private var safetyKitStore = OfflineSafetyKitStore()
 
     private var snapshot: LocationSharePayload? {
         voiceManager.locationSnapshot
@@ -405,6 +406,15 @@ private struct CurrentLocationSafetyView: View {
                             Link(destination: URL(string: "tel:119")!) {
                                 Label("消防・救急 119", systemImage: "phone")
                             }
+                        }
+
+                        NavigationLink {
+                            OfflineSafetyKitView(
+                                store: safetyKitStore,
+                                voiceManager: voiceManager
+                            )
+                        } label: {
+                            Label("緊急連絡先・オフライン経路メモ", systemImage: "person.crop.circle.badge.plus")
                         }
                     }
 
