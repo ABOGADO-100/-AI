@@ -43,17 +43,96 @@ final class AdaptiveLearningStore: ObservableObject {
         }
     }
 
+    /// A tiny 5-8-1 multilayer perceptron trained locally from explicit ratings.
+    /// It predicts response-style usefulness; it does not modify the language model.
+    private struct PreferenceNetwork: Codable {
+        private let inputCount = 5
+        private let hiddenCount = 8
+        private let learningRate = 0.04
+
+        var inputWeights: [[Double]]
+        var hiddenBias: [Double]
+        var outputWeights: [Double]
+        var outputBias: Double
+        var sampleCount: Int
+
+        init() {
+            inputWeights = (0..<5).map { input in
+                (0..<8).map { hidden in
+                    let value = ((input + 1) * (hidden + 2)) % 7 - 3
+                    return Double(value) * 0.012
+                }
+            }
+            hiddenBias = Array(repeating: 0, count: 8)
+            outputWeights = (0..<8).map { $0.isMultiple(of: 2) ? 0.02 : -0.02 }
+            outputBias = 0
+            sampleCount = 0
+        }
+
+        mutating func train(features: [Double], label: Double) {
+            guard features.count == inputCount,
+                  inputWeights.count == inputCount,
+                  hiddenBias.count == hiddenCount,
+                  outputWeights.count == hiddenCount else { return }
+
+            let (hidden, prediction) = forward(features)
+            let outputError = prediction - min(max(label, 0), 1)
+            let previousOutputWeights = outputWeights
+
+            for index in 0..<hiddenCount {
+                outputWeights[index] -= learningRate * outputError * hidden[index]
+            }
+            outputBias -= learningRate * outputError
+
+            for input in 0..<inputCount {
+                for unit in 0..<hiddenCount {
+                    let hiddenError = outputError
+                        * previousOutputWeights[unit]
+                        * (1 - hidden[unit] * hidden[unit])
+                    inputWeights[input][unit] -= learningRate * hiddenError * features[input]
+                    hiddenBias[unit] -= learningRate * hiddenError
+                }
+            }
+            sampleCount += 1
+        }
+
+        func predict(features: [Double]) -> Double {
+            guard features.count == inputCount,
+                  inputWeights.count == inputCount,
+                  hiddenBias.count == hiddenCount,
+                  outputWeights.count == hiddenCount else { return 0.5 }
+            return forward(features).1
+        }
+
+        private func forward(_ features: [Double]) -> ([Double], Double) {
+            var hidden = Array(repeating: 0.0, count: hiddenCount)
+            for unit in 0..<hiddenCount {
+                var activation = hiddenBias[unit]
+                for input in 0..<inputCount {
+                    activation += inputWeights[input][unit] * features[input]
+                }
+                hidden[unit] = tanh(activation)
+            }
+
+            let logit = zip(outputWeights, hidden).reduce(outputBias) { $0 + $1.0 * $1.1 }
+            let probability = 1.0 / (1.0 + exp(-min(max(logit, -20), 20)))
+            return (hidden, probability)
+        }
+    }
+
     private struct PersistedState: Codable {
         var rules: [Rule] = []
         var helpfulFeedbackCount = 0
         var unhelpfulFeedbackCount = 0
         var helpfulResponseCharacters = 0
         var unhelpfulResponseCharacters = 0
+        var preferenceNetwork = PreferenceNetwork()
     }
 
     @Published private(set) var rules: [Rule] = []
     @Published private(set) var helpfulFeedbackCount = 0
     @Published private(set) var unhelpfulFeedbackCount = 0
+    @Published private(set) var networkTrainingSampleCount = 0
     @Published private(set) var persistenceErrorMessage: String?
 
     private let fileURL: URL
@@ -124,10 +203,14 @@ final class AdaptiveLearningStore: ObservableObject {
         persist()
     }
 
-    /// Only aggregate counts and response lengths are kept. No prompt, response,
-    /// transcript, contact detail, or audio is stored as a feedback sample.
-    func recordFeedback(isHelpful: Bool, responseLength: Int) {
-        let safeLength = min(max(responseLength, 0), 20_000)
+    /// Trains a small on-device neural preference model from explicit feedback.
+    /// Only numeric features and model weights persist; the original text is discarded.
+    func recordFeedback(
+        isHelpful: Bool,
+        inputLength: Int,
+        responseText: String
+    ) {
+        let safeLength = min(max(responseText.count, 0), 20_000)
         if isHelpful {
             persistenceState.helpfulFeedbackCount += 1
             persistenceState.helpfulResponseCharacters += safeLength
@@ -135,6 +218,12 @@ final class AdaptiveLearningStore: ObservableObject {
             persistenceState.unhelpfulFeedbackCount += 1
             persistenceState.unhelpfulResponseCharacters += safeLength
         }
+
+        let features = Self.features(inputLength: inputLength, responseText: responseText)
+        persistenceState.preferenceNetwork.train(
+            features: features,
+            label: isHelpful ? 1.0 : 0.0
+        )
         publishState()
         persist()
     }
@@ -169,23 +258,69 @@ final class AdaptiveLearningStore: ObservableObject {
         """
     }
 
-    /// Feedback-derived guidance is intentionally conservative: response length
-    /// is only a weak style signal, not a measure of factual quality.
-    var responseStyleGuidance: String {
-        let helpful = persistenceState.helpfulFeedbackCount
-        let unhelpful = persistenceState.unhelpfulFeedbackCount
-        guard helpful >= 3, unhelpful >= 3 else { return "" }
-
-        let helpfulAverage = Double(persistenceState.helpfulResponseCharacters) / Double(helpful)
-        let unhelpfulAverage = Double(persistenceState.unhelpfulResponseCharacters) / Double(unhelpful)
-
-        if helpfulAverage < unhelpfulAverage * 0.82 {
-            return "過去の明示的な評価では、比較的短い回答が好まれる傾向があります。今回の依頼で詳しさが指定されていない場合は、要点を先に示して簡潔にまとめてください。"
+    /// Uses the trained local neural model to select a broad response style.
+    /// It is advisory only; explicit user instructions always take priority.
+    func responseStyleGuidance(for userInput: String) -> String {
+        let network = persistenceState.preferenceNetwork
+        guard network.sampleCount >= 8,
+              persistenceState.helpfulFeedbackCount >= 3,
+              persistenceState.unhelpfulFeedbackCount >= 3 else {
+            return ""
         }
-        if helpfulAverage > unhelpfulAverage * 1.18 {
-            return "過去の明示的な評価では、比較的詳しい回答が好まれる傾向があります。今回の依頼で短さが指定されていない場合は、理由や具体例も含めて説明してください。"
-        }
-        return "過去の評価だけでは回答の長さに明確な好みを判断できません。今回の依頼内容に合わせて説明量を調整してください。"
+
+        let queryLength = userInput.count
+        let conciseLength = min(160, max(70, queryLength))
+        let balancedLength = min(340, max(150, queryLength * 2))
+        let detailedLength = min(700, max(280, queryLength * 4))
+        let candidates: [(name: String, length: Int, hasList: Bool)] = [
+            ("簡潔", conciseLength, false),
+            ("標準", balancedLength, false),
+            ("詳しめ", detailedLength, true)
+        ]
+        let ranked = candidates.map { candidate in
+            let features = Self.features(
+                inputLength: queryLength,
+                responseLength: candidate.length,
+                hasList: candidate.hasList,
+                hasCode: false
+            )
+            return (candidate.name, network.predict(features: features))
+        }.sorted { $0.1 > $1.1 }
+
+        guard let selected = ranked.first else { return "" }
+        return "端末内の小型ニューラル学習モデルは、過去の明示的な評価から今回の回答スタイルとして「\(selected.0)」を候補に選びました。これは参考予測であり、今回の依頼の指定、正確さ、安全性を必ず優先してください。"
+    }
+
+    private static func features(
+        inputLength: Int,
+        responseText: String
+    ) -> [Double] {
+        features(
+            inputLength: inputLength,
+            responseLength: responseText.count,
+            hasList: responseText.contains("\n- ")
+                || responseText.contains("\n・")
+                || responseText.range(of: #"\n\\d+[.)]"#, options: .regularExpression) != nil,
+            hasCode: responseText.contains("```")
+        )
+    }
+
+    private static func features(
+        inputLength: Int,
+        responseLength: Int,
+        hasList: Bool,
+        hasCode: Bool
+    ) -> [Double] {
+        let safeInputLength = max(inputLength, 1)
+        let safeResponseLength = max(responseLength, 0)
+        let ratio = Double(safeResponseLength) / Double(max(safeInputLength, 40)) / 4.0
+        return [
+            min(Double(safeInputLength) / 500.0, 1.0),
+            min(Double(safeResponseLength) / 800.0, 1.0),
+            min(ratio, 1.0),
+            hasList ? 1.0 : 0.0,
+            hasCode ? 1.0 : 0.0
+        ]
     }
 
     private func load() {
@@ -215,6 +350,7 @@ final class AdaptiveLearningStore: ObservableObject {
         rules = persistenceState.rules
         helpfulFeedbackCount = persistenceState.helpfulFeedbackCount
         unhelpfulFeedbackCount = persistenceState.unhelpfulFeedbackCount
+        networkTrainingSampleCount = persistenceState.preferenceNetwork.sampleCount
     }
 
     private func persist() {
