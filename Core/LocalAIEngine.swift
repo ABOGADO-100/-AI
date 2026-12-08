@@ -1,6 +1,6 @@
 import Foundation
 
-enum AIConversationScope: Hashable {
+enum AIConversationScope: Hashable, Sendable {
     case administrator
     case guest
 }
