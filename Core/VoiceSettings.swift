@@ -38,11 +38,25 @@ final class VoiceSettings: ObservableObject {
     }
 
     @Published var schoolQuietStartMinutes: Int {
-        didSet { UserDefaults.standard.set(schoolQuietStartMinutes, forKey: Keys.schoolStart) }
+        didSet {
+            let normalized = Self.clampedMinutes(schoolQuietStartMinutes)
+            if schoolQuietStartMinutes != normalized {
+                schoolQuietStartMinutes = normalized
+                return
+            }
+            UserDefaults.standard.set(normalized, forKey: Keys.schoolStart)
+        }
     }
 
     @Published var schoolQuietEndMinutes: Int {
-        didSet { UserDefaults.standard.set(schoolQuietEndMinutes, forKey: Keys.schoolEnd) }
+        didSet {
+            let normalized = Self.clampedMinutes(schoolQuietEndMinutes)
+            if schoolQuietEndMinutes != normalized {
+                schoolQuietEndMinutes = normalized
+                return
+            }
+            UserDefaults.standard.set(normalized, forKey: Keys.schoolEnd)
+        }
     }
 
     init() {
@@ -52,8 +66,16 @@ final class VoiceSettings: ObservableObject {
         locationAwarenessEnabled = defaults.object(forKey: Keys.locationAwareness) as? Bool ?? true
         publicPlaceQuietMode = defaults.object(forKey: Keys.publicQuiet) as? Bool ?? false
         schoolQuietHoursEnabled = defaults.object(forKey: Keys.schoolQuiet) as? Bool ?? true
-        schoolQuietStartMinutes = defaults.object(forKey: Keys.schoolStart) as? Int ?? (8 * 60 + 30)
-        schoolQuietEndMinutes = defaults.object(forKey: Keys.schoolEnd) as? Int ?? (16 * 60)
+        schoolQuietStartMinutes = Self.clampedMinutes(
+            defaults.object(forKey: Keys.schoolStart) as? Int ?? (8 * 60 + 30)
+        )
+        schoolQuietEndMinutes = Self.clampedMinutes(
+            defaults.object(forKey: Keys.schoolEnd) as? Int ?? (16 * 60)
+        )
+    }
+
+    private static func clampedMinutes(_ value: Int) -> Int {
+        min(max(value, 0), 1_439)
     }
 
     func preferredJapaneseVoice() -> AVSpeechSynthesisVoice? {
