@@ -389,6 +389,9 @@ final class VoiceIdentityManager: ObservableObject {
         let audioSession = AVAudioSession.sharedInstance()
         try audioSession.setCategory(.record, mode: .measurement, options: [.duckOthers])
         try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+        defer {
+            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+        }
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
@@ -420,13 +423,11 @@ final class VoiceIdentityManager: ObservableObject {
         } catch {
             engine.stop()
             input.removeTap(onBus: 0)
-            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
             throw VoiceIdentityError.recordingFailed
         }
 
         engine.stop()
         input.removeTap(onBus: 0)
-        try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
 
         let captured = lock.withLock { samples }
 
