@@ -36,6 +36,9 @@ final class MemoryStore: ObservableObject {
 
     @Published private(set) var memories: [Memory] = []
     @Published private(set) var mediumTermMemories: [Memory] = []
+    @Published private(set) var persistenceErrorMessage: String?
+
+    private var persistenceErrors: [String: String] = [:]
 
     private let fileURL: URL
     private let mediumTermFileURL: URL
@@ -60,10 +63,17 @@ final class MemoryStore: ObservableObject {
         self.fileURL = directory.appendingPathComponent("memories.json")
         self.mediumTermFileURL = directory.appendingPathComponent("medium-term-memories.json")
 
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        #if os(iOS)
-        try? (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
-        #endif
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            #if os(iOS)
+            try (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
+            #endif
+        } catch {
+            recordPersistenceFailure(
+                key: "directory",
+                message: "記憶の保存領域を安全に準備できませんでした。記憶の変更が保存されない可能性があります。"
+            )
+        }
         load()
         loadMediumTerm()
         pruneMediumTerm()
@@ -348,15 +358,28 @@ final class MemoryStore: ObservableObject {
     }
 
     private func loadMediumTerm() {
-        guard let data = try? Data(contentsOf: mediumTermFileURL),
-              let decoded = try? JSONDecoder().decode([Memory].self, from: data) else {
-            return
+        guard FileManager.default.fileExists(atPath: mediumTermFileURL.path) else { return }
+
+        do {
+            let data = try Data(contentsOf: mediumTermFileURL)
+            guard let decoded = try? JSONDecoder().decode([Memory].self, from: data) else {
+                recordPersistenceFailure(
+                    key: "mediumTermRead",
+                    message: "中期記憶ファイルを読み込めませんでした。内容の破損または形式の不一致の可能性があります。"
+                )
+                return
+            }
+            let safeMemories = decoded
+                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
+            mediumTermMemories = Array(safeMemories.suffix(100))
+            if mediumTermMemories != decoded { saveMediumTerm() }
+        } catch {
+            recordPersistenceFailure(
+                key: "mediumTermRead",
+                message: "中期記憶を端末から読み込めませんでした。端末の空き容量やアクセス状態を確認してください。"
+            )
         }
-        let safeMemories = decoded
-            .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-            .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
-        mediumTermMemories = Array(safeMemories.suffix(100))
-        if mediumTermMemories != decoded { saveMediumTerm() }
     }
 
     private func pruneMediumTerm() {
@@ -369,47 +392,78 @@ final class MemoryStore: ObservableObject {
     }
 
     private func saveMediumTerm() {
-        guard let data = try? JSONEncoder().encode(mediumTermMemories) else { return }
-        #if os(iOS)
-        try? data.write(to: mediumTermFileURL, options: [.atomic, .completeFileProtection])
-        #else
-        try? data.write(to: mediumTermFileURL, options: [.atomic])
-        #endif
+        persist(mediumTermMemories, to: mediumTermFileURL, key: "mediumTerm")
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
 
-        if let decoded = try? JSONDecoder().decode([Memory].self, from: data) {
-            let safeMemories = decoded
-                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-                .sorted { $0.createdAt < $1.createdAt }
-            memories = Array(safeMemories.suffix(200))
-            if memories != decoded { save() }
-            return
-        }
+        do {
+            let data = try Data(contentsOf: fileURL)
+            if let decoded = try? JSONDecoder().decode([Memory].self, from: data) {
+                let safeMemories = decoded
+                    .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                    .sorted { $0.createdAt < $1.createdAt }
+                memories = Array(safeMemories.suffix(200))
+                if memories != decoded { save() }
+                return
+            }
 
-        // Backward compatibility with the original v1 memory format.
-        struct LegacyMemory: Codable {
-            let id: UUID
-            let text: String
-            let createdAt: Date
-        }
+            // Backward compatibility with the original v1 memory format.
+            struct LegacyMemory: Codable {
+                let id: UUID
+                let text: String
+                let createdAt: Date
+            }
 
-        if let legacy = try? JSONDecoder().decode([LegacyMemory].self, from: data) {
-            memories = legacy
-                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-                .map { Memory(id: $0.id, text: $0.text, createdAt: $0.createdAt) }
-            save()
+            if let legacy = try? JSONDecoder().decode([LegacyMemory].self, from: data) {
+                memories = legacy
+                    .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                    .map { Memory(id: $0.id, text: $0.text, createdAt: $0.createdAt) }
+                save()
+            } else {
+                recordPersistenceFailure(
+                    key: "longTermRead",
+                    message: "長期記憶ファイルを読み込めませんでした。内容の破損または形式の不一致の可能性があります。"
+                )
+            }
+        } catch {
+            recordPersistenceFailure(
+                key: "longTermRead",
+                message: "長期記憶を端末から読み込めませんでした。端末の空き容量やアクセス状態を確認してください。"
+            )
         }
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(memories) else { return }
-        #if os(iOS)
-        try? data.write(to: fileURL, options: [.atomic, .completeFileProtection])
-        #else
-        try? data.write(to: fileURL, options: [.atomic])
-        #endif
+        persist(memories, to: fileURL, key: "longTerm")
+    }
+
+    private func persist(_ values: [Memory], to url: URL, key: String) {
+        do {
+            let data = try JSONEncoder().encode(values)
+            #if os(iOS)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            #else
+            try data.write(to: url, options: [.atomic])
+            #endif
+            persistenceErrors.removeValue(forKey: key)
+            refreshPersistenceErrorMessage()
+        } catch {
+            recordPersistenceFailure(
+                key: key,
+                message: "記憶を端末内の保護された領域へ保存できませんでした。変更が再起動後に残らない可能性があります。"
+            )
+        }
+    }
+
+    private func recordPersistenceFailure(key: String, message: String) {
+        persistenceErrors[key] = message
+        refreshPersistenceErrorMessage()
+    }
+
+    private func refreshPersistenceErrorMessage() {
+        let messages = Array(Set(persistenceErrors.values))
+        persistenceErrorMessage = messages.isEmpty ? nil : messages.joined(separator: "\n")
     }
 }
