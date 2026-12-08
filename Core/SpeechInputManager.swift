@@ -7,6 +7,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
     @Published var isListening = false
     @Published var transcript = ""
     @Published var errorMessage: String?
+    @Published private(set) var isFinalizingSpeakerAnalysis = false
     @Published private(set) var sessionSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
 
@@ -15,6 +16,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var recognizer: SFSpeechRecognizer?
     private var speakerWindowHandler: (@MainActor ([Float], Double) -> SpeakerRecognition)?
     private var speakerWindowCollector: VoiceWindowCollector?
+    private var pendingSpeakerAnalysisCollector: VoiceWindowCollector?
     private var inputTapInstalled = false
     private var audioSessionActivated = false
     private var speakerSessionID: UUID?
@@ -47,6 +49,10 @@ final class SpeechInputManager: NSObject, ObservableObject {
         onSpeakerWindow: @escaping @MainActor ([Float], Double) -> SpeakerRecognition
     ) {
         guard !isListening else { return }
+        guard !isFinalizingSpeakerAnalysis else {
+            errorMessage = "話者確認を整理しています。少し待ってからもう一度お試しください。"
+            return
+        }
         guard let recognizer, recognizer.isAvailable else {
             errorMessage = "音声認識を利用できません。"
             return
@@ -102,7 +108,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
                 let windows = collector.append(samples)
 
                 for window in windows {
-                    Task { @MainActor [weak self, window] in
+                    Task { @MainActor [weak self, window, collector] in
+                        defer { collector.markWindowProcessed() }
                         guard let self, self.speakerSessionID == sessionID else { return }
                         self.recordSpeakerWindow(window, sampleRate: sampleRate)
                     }
@@ -149,12 +156,41 @@ final class SpeechInputManager: NSObject, ObservableObject {
 
         // Discard any incomplete sample window. Only complete windows are used
         // for recognition so short or mixed speech is treated conservatively.
-        speakerWindowCollector?.clear()
+        let stoppedCollector = speakerWindowCollector
+        stoppedCollector?.seal()
+        pendingSpeakerAnalysisCollector = stoppedCollector
         speakerWindowCollector = nil
+        isFinalizingSpeakerAnalysis = (stoppedCollector?.pendingWindowCount ?? 0) > 0
 
         // Keep the handler and session identifier until queued complete windows
         // have finished their local classification.
         updateSpeakerRecognitionSummary()
+    }
+
+    /// Waits for all complete speaker windows from the stopped session.
+    /// If classification does not settle promptly, the session stays untrusted.
+    func waitForSpeakerAnalysisToFinish() async {
+        guard let collector = pendingSpeakerAnalysisCollector else {
+            isFinalizingSpeakerAnalysis = false
+            return
+        }
+
+        let deadline = Date().addingTimeInterval(3)
+        while collector.pendingWindowCount > 0 && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        if collector.pendingWindowCount > 0 {
+            sessionSpeakerRecognition = .ambiguous
+            speakerRecognitionStatus = "話者確認が完了しなかったため、第三者として扱います。"
+        } else {
+            updateSpeakerRecognitionSummary()
+        }
+
+        if pendingSpeakerAnalysisCollector === collector {
+            pendingSpeakerAnalysisCollector = nil
+        }
+        isFinalizingSpeakerAnalysis = false
     }
 
     private func stopAudioCapture() {
@@ -182,6 +218,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
         recognitionTask = nil
         speakerWindowCollector?.clear()
         speakerWindowCollector = nil
+        pendingSpeakerAnalysisCollector = nil
+        isFinalizingSpeakerAnalysis = false
         speakerWindowHandler = nil
         speakerWindowResults.removeAll(keepingCapacity: false)
         detectedParticipantLabels.removeAll(keepingCapacity: false)
@@ -270,30 +308,48 @@ final class SpeechInputManager: NSObject, ObservableObject {
 private final class VoiceWindowCollector: @unchecked Sendable {
     private let lock = NSLock()
     private var pendingSamples: [Float] = []
+    private var pendingWindowCountStorage = 0
+    private var isSealed = false
     private let windowSize: Int
 
     init(windowSize: Int) {
         self.windowSize = windowSize
     }
 
+    var pendingWindowCount: Int {
+        lock.withLock { pendingWindowCountStorage }
+    }
+
     func append(_ samples: [Float]) -> [[Float]] {
-        lock.lock()
-        defer { lock.unlock() }
+        lock.withLock {
+            guard !isSealed else { return [] }
+            pendingSamples.append(contentsOf: samples)
+            var windows: [[Float]] = []
 
-        pendingSamples.append(contentsOf: samples)
-        var windows: [[Float]] = []
+            while pendingSamples.count >= windowSize {
+                windows.append(Array(pendingSamples.prefix(windowSize)))
+                pendingSamples.removeFirst(windowSize)
+            }
 
-        while pendingSamples.count >= windowSize {
-            windows.append(Array(pendingSamples.prefix(windowSize)))
-            pendingSamples.removeFirst(windowSize)
+            pendingWindowCountStorage += windows.count
+            return windows
         }
+    }
 
-        return windows
+    func markWindowProcessed() {
+        lock.withLock {
+            pendingWindowCountStorage = max(0, pendingWindowCountStorage - 1)
+        }
+    }
+
+    func seal() {
+        lock.withLock {
+            isSealed = true
+            pendingSamples.removeAll(keepingCapacity: false)
+        }
     }
 
     func clear() {
-        lock.lock()
-        pendingSamples.removeAll(keepingCapacity: false)
-        lock.unlock()
+        seal()
     }
 }
