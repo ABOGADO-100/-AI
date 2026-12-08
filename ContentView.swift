@@ -96,6 +96,14 @@ struct ContentView: View {
 
                 HStack(spacing: 8) {
                     Button {
+                        assistant.stopCurrentResponse()
+                    } label: {
+                        Image(systemName: "stop.circle.fill")
+                            .font(.system(size: 25))
+                    }
+                    .accessibilityLabel("応答を停止")
+
+                    Button {
                         assistant.identifyCurrentSpeaker()
                     } label: {
                         Image(systemName: "person.crop.circle.badge.checkmark")
