@@ -84,9 +84,10 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
 
             func asResult(index: Int) -> OnlineSearchResult? {
                 if let text = Text, !text.isEmpty {
+                    let title = text.components(separatedBy: " - ").first ?? text
                     return OnlineSearchResult(
-                        id: "topic-(index)-(text.hashValue)",
-                        title: text.split(separator: " - ", maxSplits: 1).first.map(String.init) ?? text,
+                        id: "topic-\(index)-\(text.hashValue)",
+                        title: title,
                         snippet: text,
                         url: FirstURL.flatMap(URL.init(string:))
                     )
@@ -125,36 +126,36 @@ enum SocialPlatform: String, CaseIterable {
     func searchQuery(for query: String) -> String {
         switch self {
         case .instagram:
-            return "site:instagram.com (query)"
+            return "site:instagram.com \(query)"
         case .tiktok:
-            return "site:tiktok.com (query)"
+            return "site:tiktok.com \(query)"
         }
     }
 }
 
 enum SocialMediaAccess {
     static func open(_ platform: SocialPlatform) -> Bool {
+        guard UIApplication.shared.canOpenURL(platform.webURL) else {
+            return false
+        }
+
         UIApplication.shared.open(platform.webURL)
+        return true
     }
 }
 
 enum OnlineSearchFormatter {
     static func format(query: String, results: [OnlineSearchResult]) -> String {
         guard !results.isEmpty else {
-            return "「(query)」について、検索結果を取得できませんでした。別の言い方でもう一度試してみてください。"
+            return "「\(query)」について、検索結果を取得できませんでした。別の言い方でもう一度試してみてください。"
         }
 
         let body = results.enumerated().map { index, result in
-            let urlText = result.url?.absoluteString ?? ""
-            return "(index + 1). (result.title)
-(result.snippet)(urlText.isEmpty ? "" : "
-(urlText)")"
-        }.joined(separator: "
+            let urlLine = result.url.map { "\n\($0.absoluteString)" } ?? ""
+            return "\(index + 1). \(result.title)\n\(result.snippet)\(urlLine)"
+        }
+        .joined(separator: "\n\n")
 
-")
-
-        return "「(query)」の検索結果です。
-
-(body)"
+        return "「\(query)」の検索結果です。\n\n\(body)"
     }
 }
