@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 
 @MainActor
 final class MemoryStore: ObservableObject {
@@ -197,7 +198,7 @@ final class MemoryStore: ObservableObject {
                 }
                 return lhsScore > rhsScore
             }
-            .prefix(limit)
+            .prefix(max(0, limit))
             .map { $0 }
     }
 
