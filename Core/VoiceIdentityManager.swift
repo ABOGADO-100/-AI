@@ -69,7 +69,7 @@ final class VoiceIdentityManager: ObservableObject {
             case .keychainFailed:
                 return "声の特徴を端末内の安全な保存領域へ保存・削除できませんでした。"
             case .devicePasscodeRequired:
-                return "声の特徴を保護するため、iPhoneのパスコードまたはFace ID/Touch IDを設定してください。"
+                return "声の特徴を保護するため、iPhoneにパスコードを設定してください（Face ID/Touch IDも併用できます）。"
             case .voiceMismatch:
                 return "登録された声と十分に一致しませんでした。"
             case .invalidName:
@@ -642,16 +642,25 @@ final class VoiceIdentityManager: ObservableObject {
 
     private func saveProfile(_ profile: [Float]) throws {
         let data = try JSONEncoder().encode(profile)
-        let query: [String: Any] = [
+        let identityQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
-            kSecValueData as String: data
+            kSecAttrAccount as String: keychainAccount
         ]
 
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let deleteStatus = SecItemDelete(identityQuery as CFDictionary)
+        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+            throw VoiceIdentityError.keychainFailed
+        }
+
+        var saveQuery = identityQuery
+        saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        saveQuery[kSecValueData as String] = data
+        let status = SecItemAdd(saveQuery as CFDictionary, nil)
         guard status == errSecSuccess else {
+            if status == errSecPasscodeNotSet {
+                throw VoiceIdentityError.devicePasscodeRequired
+            }
             throw VoiceIdentityError.keychainFailed
         }
     }
