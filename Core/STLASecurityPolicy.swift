@@ -2,39 +2,48 @@ import Foundation
 
 @MainActor
 enum STLASecurityPolicy {
+    private static let emailPattern = #"\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"#
+    private static let phonePattern = #"(?<!\\d)(?:0\\d{1,4}[- ]?\\d{1,4}[- ]?\\d{3,4})(?!\\d)"#
+    private static let paymentCardPattern = #"(?<!\\d)(?:\\d[ -]?){13,19}(?!\\d)"#
+    private static let bearerTokenPattern = #"(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]{12,}\\b"#
+
+    private static let blockedMemoryTerms = [
+        "password", "passwd", "パスワード",
+        "api key", "api_key", "api-key", "apiキー",
+        "token", "トークン", "secret", "秘密鍵", "private key", "暗証番号",
+        "クレジットカード", "credit card", "カード番号",
+        "security code", "cvv", "cvc",
+        "authorization", "認証コード", "ワンタイムコード"
+    ]
+
     static let administratorMemoryBoundary = "管理者専用情報は、管理者認証済みのセッションにだけ提供する。未認証ユーザーには記憶・認証情報・内部セキュリティ情報を開示しない。"
     static let thirdPartyBoundary = "第三者には丁寧でユーモラスに対応する。ただし、管理者の個人情報、記憶、認証情報、内部設定、秘密、アクセス情報は開示しない。"
 
     static func canStoreLongTermMemory(_ text: String) -> Bool {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalized.isEmpty else { return false }
-
-        let blockedPatterns = [
-            "password", "passwd", "パスワード",
-            "api key", "apiキー", "token", "トークン",
-            "secret", "秘密鍵", "private key", "暗証番号",
-            "クレジットカード", "credit card", "カード番号",
-            "security code", "cvv", "cvc",
-            "authorization", "認証コード", "ワンタイムコード"
-        ]
+        guard !normalized.isEmpty, normalized.count <= 300 else { return false }
 
         let lower = normalized.lowercased()
-        if blockedPatterns.contains(where: { lower.contains($0.lowercased()) }) {
+        guard !blockedMemoryTerms.contains(where: { lower.contains($0.lowercased()) }) else {
             return false
         }
 
-        // Avoid turning obvious contact/credential strings into permanent memory.
-        let emailPattern = #"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"#
-        if normalized.range(of: emailPattern, options: [.regularExpression, .caseInsensitive]) != nil {
-            return false
+        let sensitivePatterns = [
+            emailPattern,
+            phonePattern,
+            paymentCardPattern,
+            bearerTokenPattern
+        ]
+        for pattern in sensitivePatterns {
+            if normalized.range(
+                of: pattern,
+                options: [.regularExpression, .caseInsensitive]
+            ) != nil {
+                return false
+            }
         }
 
-        let phonePattern = #"(?<!\d)(?:0\d{1,4}[- ]?\d{1,4}[- ]?\d{3,4})(?!\d)"#
-        if normalized.range(of: phonePattern, options: .regularExpression) != nil {
-            return false
-        }
-
-        return normalized.count <= 300
+        return true
     }
 
     static func redactThirdPartyResponse(_ text: String) -> String {
@@ -45,7 +54,18 @@ enum STLASecurityPolicy {
 
         let lines = text.components(separatedBy: .newlines)
         return lines.filter { line in
-            !sensitiveTerms.contains { line.localizedCaseInsensitiveContains($0) }
+            let containsSensitiveTerm = sensitiveTerms.contains {
+                line.localizedCaseInsensitiveContains($0)
+            }
+            let containsSensitivePattern = [
+                emailPattern,
+                phonePattern,
+                paymentCardPattern,
+                bearerTokenPattern
+            ].contains { pattern in
+                line.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+            }
+            return !containsSensitiveTerm && !containsSensitivePattern
         }.joined(separator: "\n")
     }
 
