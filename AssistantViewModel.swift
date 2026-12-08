@@ -823,8 +823,9 @@ final class AssistantViewModel: ObservableObject {
               !isProcessing,
               !speechInput.isListening,
               !isGeneratingProactivePrompt,
-              !voiceManager.shouldSuppressAllProactivePrompts,
-              !voiceManager.shouldSuppressProactivePromptDuringOfflineFastTravel(
+              voiceManager.canSpeakProactively(
+                appIsForeground: isAppInForeground,
+                isListening: speechInput.isListening,
                 networkAvailable: connectivityMonitor.status == .online
               ),
               companionPreferences.isProactivePromptDue() else { return }
@@ -867,8 +868,9 @@ final class AssistantViewModel: ObservableObject {
                   proactivePromptID == promptID,
                   isAppInForeground,
                   companionPreferences.proactiveConversationEnabled,
-                  !voiceManager.shouldSuppressAllProactivePrompts,
-                  !voiceManager.shouldSuppressProactivePromptDuringOfflineFastTravel(
+                  voiceManager.canSpeakProactively(
+                    appIsForeground: isAppInForeground,
+                    isListening: speechInput.isListening,
                     networkAvailable: connectivityMonitor.status == .online
                   ),
                   isConversationScopeCurrent(
@@ -887,7 +889,8 @@ final class AssistantViewModel: ObservableObject {
             voiceManager.speakProactively(
                 response,
                 appIsForeground: isAppInForeground,
-                isListening: speechInput.isListening
+                isListening: speechInput.isListening,
+                networkAvailable: connectivityMonitor.status == .online
             )
             avatarState = .idle
         }
