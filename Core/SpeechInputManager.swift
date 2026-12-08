@@ -145,6 +145,26 @@ final class SpeechInputManager: NSObject, ObservableObject {
         updateSpeakerRecognitionSummary()
     }
 
+    /// Discards in-flight speech and transcript data when the conversation
+    /// changes identity scope. Queued recognition windows are invalidated.
+    func discardCurrentSession() {
+        if isListening || audioEngine.isRunning {
+            stopListening()
+        }
+
+        speakerSessionID = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        speakerWindowCollector?.clear()
+        speakerWindowCollector = nil
+        speakerWindowHandler = nil
+        speakerWindowResults.removeAll(keepingCapacity: false)
+        transcript = ""
+        sessionSpeakerRecognition = nil
+        speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
+        errorMessage = nil
+    }
+
     private func recordSpeakerWindow(_ samples: [Float], sampleRate: Double) {
         guard let speakerWindowHandler else { return }
         let result = speakerWindowHandler(samples, sampleRate)
