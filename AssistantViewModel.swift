@@ -39,13 +39,13 @@ final class AssistantViewModel: ObservableObject {
         latestResponseFeedback = isPositive ? "フィードバックを記録しました" : "改善が必要という評価を記録しました"
     }
 
-    let voiceManager = VoiceManager()
+    @Published var voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
     let administratorAuthenticator = AdministratorAuthenticator()
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
-    let companionPreferences = CompanionPreferences()
+    @Published var companionPreferences = CompanionPreferences()
     private let onlineSearchProvider: OnlineSearchProvider
 
     private let engine: LocalAIEngine
@@ -241,6 +241,32 @@ final class AssistantViewModel: ObservableObject {
             }
             avatarState = .idle
         }
+    }
+
+    private func handleSocialMediaCommand(_ input: String) -> Bool {
+        let normalized = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let requestsOpen = ["開いて", "開く", "起動して", "起動"].contains { normalized.contains($0) }
+        guard requestsOpen else { return false }
+
+        let platform: SocialPlatform?
+        if normalized.contains("instagram") || normalized.contains("インスタ") {
+            platform = .instagram
+        } else if normalized.contains("tiktok") || normalized.contains("ティックトック") {
+            platform = .tiktok
+        } else {
+            platform = nil
+        }
+
+        guard let platform else { return false }
+
+        let opened = SocialMediaAccess.open(platform)
+        let response = opened
+            ? "\(platform.displayName)をブラウザで開きます。"
+            : "\(platform.displayName)を開けませんでした。"
+        messages.append(AssistantMessage(role: .assistant, text: response))
+        avatarState = .idle
+        avatarMood = opened ? .curious : .concerned
+        return true
     }
 
     func completeOnlineSearch(_ results: [OnlineSearchResult]) {
