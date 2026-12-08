@@ -83,8 +83,11 @@ final class MemoryStore: ObservableObject {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return }
 
-        let normalized = value.lowercased()
-        if let index = memories.firstIndex(where: { $0.text.lowercased() == normalized }) {
+        let normalized = Self.normalizedMemoryKey(value)
+        guard !normalized.isEmpty else { return }
+        if let index = memories.firstIndex(where: {
+            Self.normalizedMemoryKey($0.text) == normalized
+        }) {
             let existing = memories[index]
             memories[index] = Memory(
                 id: existing.id,
@@ -98,7 +101,11 @@ final class MemoryStore: ObservableObject {
             memories.append(Memory(text: value, kind: kind, createdAt: now()))
         }
 
-        memories = Array(memories.sorted { $0.createdAt < $1.createdAt }.suffix(200))
+        memories = Self.mergeDuplicateMemories(memories)
+        memories = Array(
+            rankedMemories(from: memories, limit: 200)
+                .sorted { $0.createdAt < $1.createdAt }
+        )
         save()
     }
 
@@ -113,17 +120,13 @@ final class MemoryStore: ObservableObject {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
 
-        let normalized = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let normalized = Self.normalizedMemoryKey(value)
         let previousLongTermCount = memories.count
         let previousMediumTermCount = mediumTermMemories.count
 
         // Exact matching avoids deleting unrelated memories when a short word is requested.
-        memories.removeAll {
-            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
-        }
-        mediumTermMemories.removeAll {
-            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
-        }
+        memories.removeAll { Self.normalizedMemoryKey($0.text) == normalized }
+        mediumTermMemories.removeAll { Self.normalizedMemoryKey($0.text) == normalized }
 
         if memories.count != previousLongTermCount {
             save()
@@ -150,7 +153,9 @@ final class MemoryStore: ObservableObject {
         guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return false }
 
         if let index = memories.firstIndex(where: { $0.id == id }) {
-            guard !memories.contains(where: { $0.id != id && $0.text.caseInsensitiveCompare(value) == .orderedSame }) else {
+            guard !memories.contains(where: {
+                $0.id != id && Self.normalizedMemoryKey($0.text) == Self.normalizedMemoryKey(value)
+            }) else {
                 return false
             }
             let existing = memories[index]
@@ -167,7 +172,9 @@ final class MemoryStore: ObservableObject {
         }
 
         if let index = mediumTermMemories.firstIndex(where: { $0.id == id }) {
-            guard !mediumTermMemories.contains(where: { $0.id != id && $0.text.caseInsensitiveCompare(value) == .orderedSame }) else {
+            guard !mediumTermMemories.contains(where: {
+                $0.id != id && Self.normalizedMemoryKey($0.text) == Self.normalizedMemoryKey(value)
+            }) else {
                 return false
             }
             let existing = mediumTermMemories[index]
@@ -207,8 +214,11 @@ final class MemoryStore: ObservableObject {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return }
 
-        let normalized = value.lowercased()
-        if let index = mediumTermMemories.firstIndex(where: { $0.text.lowercased() == normalized }) {
+        let normalized = Self.normalizedMemoryKey(value)
+        guard !normalized.isEmpty else { return }
+        if let index = mediumTermMemories.firstIndex(where: {
+            Self.normalizedMemoryKey($0.text) == normalized
+        }) {
             let existing = mediumTermMemories[index]
             mediumTermMemories[index] = Memory(
                 id: existing.id,
@@ -222,6 +232,7 @@ final class MemoryStore: ObservableObject {
             mediumTermMemories.append(Memory(text: value, kind: kind, createdAt: now()))
         }
 
+        mediumTermMemories = Self.mergeDuplicateMemories(mediumTermMemories)
         mediumTermMemories = Array(
             mediumTermMemories
                 .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
@@ -260,11 +271,9 @@ final class MemoryStore: ObservableObject {
     func forgetMediumTerm(_ text: String) {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        let normalized = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+        let normalized = Self.normalizedMemoryKey(value)
         let previousCount = mediumTermMemories.count
-        mediumTermMemories.removeAll {
-            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
-        }
+        mediumTermMemories.removeAll { Self.normalizedMemoryKey($0.text) == normalized }
         if mediumTermMemories.count != previousCount { saveMediumTerm() }
     }
 
@@ -281,12 +290,12 @@ final class MemoryStore: ObservableObject {
     }
 
     func markUsed(texts: [String]) {
-        let targets = Set(texts.map { $0.lowercased() })
+        let targets = Set(texts.map { Self.normalizedMemoryKey($0) })
         guard !targets.isEmpty else { return }
 
         var longTermChanged = false
         memories = memories.map { memory in
-            guard targets.contains(memory.text.lowercased()) else { return memory }
+            guard targets.contains(Self.normalizedMemoryKey(memory.text)) else { return memory }
             longTermChanged = true
             return Memory(
                 id: memory.id,
@@ -316,6 +325,57 @@ final class MemoryStore: ObservableObject {
         if mediumTermChanged { saveMediumTerm() }
     }
 
+    private static func normalizedMemoryKey(_ text: String) -> String {
+        let folded = text.folding(
+            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive],
+            locale: Locale(identifier: "en_US_POSIX")
+        )
+        let scalars = folded.unicodeScalars.filter {
+            CharacterSet.alphanumerics.contains($0)
+        }
+        return String(String.UnicodeScalarView(scalars)).lowercased()
+    }
+
+    /// Collapses exact normalized duplicates without merging merely similar memories.
+    /// Keeps the earliest identity/date, strongest category, newest activity, and max usage.
+    private static func mergeDuplicateMemories(_ source: [Memory]) -> [Memory] {
+        var merged: [String: Memory] = [:]
+        for memory in source.sorted(by: { $0.createdAt < $1.createdAt }) {
+            let key = normalizedMemoryKey(memory.text)
+            guard !key.isEmpty else { continue }
+            guard let existing = merged[key] else {
+                merged[key] = memory
+                continue
+            }
+
+            let preferredKind: MemoryKind
+            if existing.kind == .preference || memory.kind == .preference {
+                preferredKind = .preference
+            } else if existing.kind == .humor || memory.kind == .humor {
+                preferredKind = .humor
+            } else {
+                preferredKind = .general
+            }
+            let preferredText = memory.text.count > existing.text.count ? memory.text : existing.text
+            let latestUse: Date?
+            switch (existing.lastUsedAt, memory.lastUsedAt) {
+            case let (lhs?, rhs?): latestUse = max(lhs, rhs)
+            case let (lhs?, nil): latestUse = lhs
+            case let (nil, rhs?): latestUse = rhs
+            case (nil, nil): latestUse = nil
+            }
+            merged[key] = Memory(
+                id: existing.id,
+                text: preferredText,
+                kind: preferredKind,
+                createdAt: min(existing.createdAt, memory.createdAt),
+                lastUsedAt: latestUse,
+                useCount: max(existing.useCount, memory.useCount)
+            )
+        }
+        return merged.values.sorted { $0.createdAt < $1.createdAt }
+    }
+
     private func rankedMemories(
         limit: Int,
         kinds: Set<MemoryKind>? = nil
@@ -343,18 +403,17 @@ final class MemoryStore: ObservableObject {
     }
 
     private func score(_ memory: Memory) -> Double {
-        let recency: Double
-        if let lastUsedAt = memory.lastUsedAt {
-            let elapsedSeconds = now().timeIntervalSince(lastUsedAt)
-            let elapsedDays = elapsedSeconds / 86_400.0
-            recency = max(0.0, 1.0 - elapsedDays / 30.0)
-        } else {
-            recency = 0.0
+        let activityDate = memory.lastUsedAt ?? memory.createdAt
+        let elapsedDays = max(0, now().timeIntervalSince(activityDate) / 86_400.0)
+        let recency = max(0.0, 1.0 - elapsedDays / 45.0)
+        let usageScore = log1p(Double(max(0, memory.useCount))) * 0.45
+        let kindBonus: Double
+        switch memory.kind {
+        case .preference: kindBonus = 1.0
+        case .humor: kindBonus = 0.35
+        case .general: kindBonus = 0.0
         }
-
-        let usageScore = Double(memory.useCount) * 0.25
-        let humorBonus: Double = memory.kind == .humor ? 0.5 : 0.0
-        return usageScore + recency + humorBonus
+        return usageScore + recency + kindBonus
     }
 
     private func loadMediumTerm() {
@@ -369,10 +428,14 @@ final class MemoryStore: ObservableObject {
                 )
                 return
             }
-            let safeMemories = decoded
-                .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-                .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
-            mediumTermMemories = Array(safeMemories.suffix(100))
+            let safeMemories = Self.mergeDuplicateMemories(
+                decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+            )
+            mediumTermMemories = Array(
+                safeMemories
+                    .sorted { ($0.lastUsedAt ?? $0.createdAt) < ($1.lastUsedAt ?? $1.createdAt) }
+                    .suffix(100)
+            )
             if mediumTermMemories != decoded { saveMediumTerm() }
         } catch {
             recordPersistenceFailure(
@@ -401,10 +464,13 @@ final class MemoryStore: ObservableObject {
         do {
             let data = try Data(contentsOf: fileURL)
             if let decoded = try? JSONDecoder().decode([Memory].self, from: data) {
-                let safeMemories = decoded
-                    .filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
-                    .sorted { $0.createdAt < $1.createdAt }
-                memories = Array(safeMemories.suffix(200))
+                let safeMemories = Self.mergeDuplicateMemories(
+                    decoded.filter { STLASecurityPolicy.canStoreLongTermMemory($0.text) }
+                )
+                memories = Array(
+                    rankedMemories(from: safeMemories, limit: 200)
+                        .sorted { $0.createdAt < $1.createdAt }
+                )
                 if memories != decoded { save() }
                 return
             }
