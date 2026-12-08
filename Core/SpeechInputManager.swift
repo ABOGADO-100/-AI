@@ -19,6 +19,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var audioSessionActivated = false
     private var speakerSessionID: UUID?
     private var speakerWindowResults: [SpeakerRecognition] = []
+    private var detectedParticipantLabels: [String: String] = [:]
+    private var sawUnknownSpeakerWindow = false
+    private var sawAmbiguousSpeakerWindow = false
 
     private let speakerWindowDuration: TimeInterval = 1.5
     private let maximumStoredWindows = 20
@@ -55,6 +58,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
         errorMessage = nil
         speakerWindowHandler = onSpeakerWindow
         speakerWindowResults = []
+        detectedParticipantLabels.removeAll(keepingCapacity: false)
+        sawUnknownSpeakerWindow = false
+        sawAmbiguousSpeakerWindow = false
         sessionSpeakerRecognition = .ambiguous
         speakerRecognitionStatus = "録音中：声の特徴を端末内で短い区間ごとに確認しています。"
         let sessionID = UUID()
@@ -130,6 +136,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
             speakerWindowCollector = nil
             speakerWindowHandler = nil
             speakerWindowResults.removeAll(keepingCapacity: false)
+            detectedParticipantLabels.removeAll(keepingCapacity: false)
+            sawUnknownSpeakerWindow = false
+            sawAmbiguousSpeakerWindow = false
             sessionSpeakerRecognition = .ambiguous
         }
     }
@@ -175,6 +184,9 @@ final class SpeechInputManager: NSObject, ObservableObject {
         speakerWindowCollector = nil
         speakerWindowHandler = nil
         speakerWindowResults.removeAll(keepingCapacity: false)
+        detectedParticipantLabels.removeAll(keepingCapacity: false)
+        sawUnknownSpeakerWindow = false
+        sawAmbiguousSpeakerWindow = false
         transcript = ""
         sessionSpeakerRecognition = nil
         speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
@@ -184,6 +196,17 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private func recordSpeakerWindow(_ samples: [Float], sampleRate: Double) {
         guard let speakerWindowHandler else { return }
         let result = speakerWindowHandler(samples, sampleRate)
+        switch result {
+        case .administrator:
+            detectedParticipantLabels["administrator"] = "管理者"
+        case .knownPerson(let person):
+            detectedParticipantLabels[person.id.uuidString] =
+                "(person.displayName)（(person.relationship.displayName)）"
+        case .unknown:
+            sawUnknownSpeakerWindow = true
+        case .ambiguous:
+            sawAmbiguousSpeakerWindow = true
+        }
         speakerWindowResults.append(result)
 
         if speakerWindowResults.count > maximumStoredWindows {
@@ -200,31 +223,21 @@ final class SpeechInputManager: NSObject, ObservableObject {
             return
         }
 
-        var detectedParticipantNames: [String] = []
-        for result in speakerWindowResults {
-            let name: String?
-            switch result {
-            case .administrator:
-                name = "管理者"
-            case .knownPerson(let person):
-                name = "\(person.displayName)（\(person.relationship.displayName)）"
-            case .unknown, .ambiguous:
-                name = nil
-            }
-
-            if let name, !detectedParticipantNames.contains(name) {
-                detectedParticipantNames.append(name)
-            }
-        }
-
-        if detectedParticipantNames.count > 1 {
-            let participantList = detectedParticipantNames.joined(separator: "・")
+        let participants = detectedParticipantLabels.values.sorted()
+        if participants.count > 1 {
+            let participantList = participants.joined(separator: "・")
             sessionSpeakerRecognition = .ambiguous
-            speakerRecognitionStatus = "複数の登録者の声を検出しました（\(participantList)）。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
+            speakerRecognitionStatus = "複数の登録者の声を検出しました（(participantList)）。発言者と文章の対応は未確定のため、会話全体を第三者として扱います。"
             return
         }
 
-        if speakerWindowResults.allSatisfy({ $0 == .unknown }) {
+        if sawAmbiguousSpeakerWindow || (sawUnknownSpeakerWindow && !participants.isEmpty) {
+            sessionSpeakerRecognition = .ambiguous
+            speakerRecognitionStatus = "声が混在しているか、一部の区間を判定できませんでした。第三者として扱います。"
+            return
+        }
+
+        if participants.isEmpty && sawUnknownSpeakerWindow {
             sessionSpeakerRecognition = .unknown
             speakerRecognitionStatus = "登録済みの声とは一致しません。第三者として扱います。"
             return
@@ -236,7 +249,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
               first != .ambiguous,
               speakerWindowResults.allSatisfy({ $0 == first }) else {
             sessionSpeakerRecognition = .ambiguous
-            speakerRecognitionStatus = "声が混在しているか、判定が安定していません。第三者として扱います。"
+            speakerRecognitionStatus = "声の一致を複数区間で確認できませんでした。第三者として扱います。"
             return
         }
 
@@ -245,7 +258,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
         case .administrator:
             speakerRecognitionStatus = "複数区間で管理者の声と一致する候補を確認しました。"
         case .knownPerson(let person):
-            speakerRecognitionStatus = "\(person.displayName)さん（\(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
+            speakerRecognitionStatus = "(person.displayName)さん（(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
         case .unknown, .ambiguous:
             speakerRecognitionStatus = "第三者として扱います。"
         }
