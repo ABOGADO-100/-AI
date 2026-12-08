@@ -34,6 +34,13 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                         .padding(.bottom, 4)
+                } else if let speechError = assistant.speechInput.errorMessage {
+                    Text(speechError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
                 } else if assistant.speechInput.isListening {
                     Text("録音中：会話相手の声を端末内で確認しています。周囲の人が録音対象になる場合は、先に説明と同意を得てください。")
                         .font(.caption)
@@ -50,13 +57,6 @@ struct ContentView: View {
                         .padding(.bottom, 4)
                 } else if let speakerStatus = assistant.speakerStatusMessage {
                     Text(speakerStatus)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
-                        .padding(.bottom, 4)
-                } else if let speechError = assistant.speechInput.errorMessage {
-                    Text(speechError)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
