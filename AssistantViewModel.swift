@@ -33,15 +33,17 @@ final class AssistantViewModel: ObservableObject {
 
     @Published private(set) var avatarMood: AvatarMood = .calm
     @Published private(set) var latestResponseFeedback: String?
+    private var hasRatedLatestResponse = false
 
     var canRateLatestResponse: Bool {
-        guard let latest = messages.last else { return false }
+        guard !hasRatedLatestResponse, let latest = messages.last else { return false }
         if case .assistant = latest.role { return true }
         return false
     }
 
     func rateLatestResponse(isPositive: Bool) {
         guard canRateLatestResponse else { return }
+        hasRatedLatestResponse = true
         companionPreferences.recordFeedback(isPositive: isPositive)
 
         if administratorAuthenticator.isAuthenticated && companionPreferences.selfLearningEnabled,
@@ -151,6 +153,16 @@ final class AssistantViewModel: ObservableObject {
         return adaptiveLearningStore.addRule(text, kind: kind)
     }
 
+    func removeAdaptiveLearningRule(id: UUID) {
+        guard administratorAuthenticator.isAuthenticated else { return }
+        adaptiveLearningStore.removeRule(id: id)
+    }
+
+    func clearAdaptiveLearningData() {
+        guard administratorAuthenticator.isAuthenticated else { return }
+        adaptiveLearningStore.clearAll()
+    }
+
     /// Clears the visible transcript whenever the recognized conversation scope changes.
     /// The outgoing model session and mini-game state are also discarded.
     private func synchronizeVisibleConversationScope(to currentScope: AIConversationScope) {
@@ -177,6 +189,7 @@ final class AssistantViewModel: ObservableObject {
         isProcessing = false
         avatarState = .idle
         latestResponseFeedback = nil
+        hasRatedLatestResponse = false
         currentSpeakerRecognition = nil
         hasPendingSpeechSpeakerResult = false
         speakerStatusMessage = nil
@@ -211,6 +224,7 @@ final class AssistantViewModel: ObservableObject {
 
         inputText = ""
         latestResponseFeedback = nil
+        hasRatedLatestResponse = false
         let isDailyRecapRequest = isDailyRecapRequestText(input)
         let isDiscoveryRequest = isDiscoveryRequestText(input)
         let isSelfReviewRequest = isSelfReviewRequestText(input)
