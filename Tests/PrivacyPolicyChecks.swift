@@ -480,7 +480,7 @@ struct PrivacyPolicyChecks {
         let privateResponseSentinel = "PRIVATE-RESPONSE-SENTINEL-DO-NOT-PERSIST"
         let helpfulResponse = privateResponseSentinel + String(repeating: "短", count: 80)
         let unhelpfulResponse = privateResponseSentinel + String(repeating: "長", count: 220)
-        for _ in 0..<4 {
+        for _ in 0..<20 {
             learningStore.recordFeedback(
                 isHelpful: true,
                 inputLength: privatePromptSentinel.count,
@@ -493,12 +493,22 @@ struct PrivacyPolicyChecks {
             )
         }
         precondition(
-            learningStore.helpfulFeedbackCount == 4 && learningStore.unhelpfulFeedbackCount == 4,
+            learningStore.helpfulFeedbackCount == 20 && learningStore.unhelpfulFeedbackCount == 20,
             "Aggregate feedback totals were not tracked"
         )
         precondition(
-            learningStore.networkTrainingSampleCount == 8,
-            "Local neural network was not trained on each explicit rating"
+            learningStore.networkTrainingSampleCount == 32,
+            "Held-out feedback samples were incorrectly used for training or training samples were lost"
+        )
+        precondition(
+            learningStore.validationSampleCount == 8
+                && learningStore.bestValidationLoss != nil
+                && learningStore.latestValidationLoss != nil,
+            "Validation holdout did not produce a measurable model checkpoint"
+        )
+        precondition(
+            learningStore.selfEvaluationSummary().contains("保留検証サンプル数: 8"),
+            "Self-evaluation summary did not report held-out samples"
         )
         precondition(
             learningStore.responseStyleGuidance(for: "回答の好みを調整してください。")
@@ -551,13 +561,15 @@ struct PrivacyPolicyChecks {
             "Learning rules did not persist across reload"
         )
         precondition(
-            reloadedLearningStore.helpfulFeedbackCount == 4
-                && reloadedLearningStore.unhelpfulFeedbackCount == 4,
+            reloadedLearningStore.helpfulFeedbackCount == 20
+                && reloadedLearningStore.unhelpfulFeedbackCount == 20,
             "Aggregate learning feedback did not persist across reload"
         )
         precondition(
-            reloadedLearningStore.networkTrainingSampleCount == 8,
-            "Neural network weights or training count did not persist across reload"
+            reloadedLearningStore.networkTrainingSampleCount == 32
+                && reloadedLearningStore.validationSampleCount == 8
+                && reloadedLearningStore.bestValidationLoss != nil,
+            "Neural network, validation samples, or best checkpoint did not persist across reload"
         )
         if let learningRuleID = reloadedLearningStore.rules.first?.id {
             reloadedLearningStore.removeRule(id: learningRuleID)
@@ -567,8 +579,11 @@ struct PrivacyPolicyChecks {
         precondition(
             reloadedLearningStore.helpfulFeedbackCount == 0
                 && reloadedLearningStore.unhelpfulFeedbackCount == 0
-                && reloadedLearningStore.networkTrainingSampleCount == 0,
-            "Clearing adaptive learning did not reset feedback aggregates"
+                && reloadedLearningStore.networkTrainingSampleCount == 0
+                && reloadedLearningStore.validationSampleCount == 0
+                && reloadedLearningStore.rollbackCount == 0
+                && reloadedLearningStore.bestValidationLoss == nil,
+            "Clearing adaptive learning did not reset training, validation, and rollback state"
         )
 
         // Personality identity is stable; style adjustments require administrator approval.
