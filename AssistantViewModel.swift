@@ -25,6 +25,7 @@ final class AssistantViewModel: ObservableObject {
     private var isGeneratingProactivePrompt = false
     private var activeMiniGames: [AIConversationScope: String] = [:]
     private var displayedConversationScope: AIConversationScope = .guest
+    private var conversationScopeGeneration = UUID()
 
     @Published private(set) var avatarMood: AvatarMood = .calm
     @Published private(set) var latestResponseFeedback: String?
@@ -75,8 +76,11 @@ final class AssistantViewModel: ObservableObject {
             .removeDuplicates()
             .dropFirst()
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.synchronizeVisibleConversationScope()
+            .sink { [weak self] isAuthenticated in
+                let nextScope: AIConversationScope = isAuthenticated ? .administrator : .guest
+                Task { @MainActor [weak self] in
+                    self?.synchronizeVisibleConversationScope(to: nextScope)
+                }
             }
             .store(in: &childObservations)
 
@@ -99,14 +103,12 @@ final class AssistantViewModel: ObservableObject {
 
     /// Clears the visible transcript whenever the recognized conversation scope changes.
     /// The outgoing model session and mini-game state are also discarded.
-    private func synchronizeVisibleConversationScope() {
-        let currentScope: AIConversationScope = administratorAuthenticator.isAuthenticated
-            ? .administrator
-            : .guest
+    private func synchronizeVisibleConversationScope(to currentScope: AIConversationScope) {
         guard currentScope != displayedConversationScope else { return }
 
         let previousScope = displayedConversationScope
         displayedConversationScope = currentScope
+        conversationScopeGeneration = UUID()
         engine.resetConversation(for: previousScope)
         activeMiniGames[previousScope] = nil
 
@@ -131,8 +133,11 @@ final class AssistantViewModel: ObservableObject {
 
     private func isConversationScopeCurrent(
         _ scope: AIConversationScope,
-        administratorSessionAtStart: Date?
+        administratorSessionAtStart: Date?,
+        generation: UUID
     ) -> Bool {
+        guard generation == conversationScopeGeneration else { return false }
+
         switch scope {
         case .administrator:
             return administratorAuthenticator.isAuthenticated
@@ -170,7 +175,8 @@ final class AssistantViewModel: ObservableObject {
         let isAdministratorAtStart = administratorAuthenticator.isAuthenticated
         let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
         let conversationScope: AIConversationScope = isAdministratorAtStart ? .administrator : .guest
-        synchronizeVisibleConversationScope()
+        synchronizeVisibleConversationScope(to: conversationScope)
+        let conversationGenerationAtStart = conversationScopeGeneration
         messages.append(AssistantMessage(role: .user, text: input))
         let gameDirective = updateMiniGameState(for: input, scope: conversationScope)
 
@@ -181,7 +187,8 @@ final class AssistantViewModel: ObservableObject {
         if let request = makeConversationTranslationRequest(
             from: input,
             scope: conversationScope,
-            administratorSessionAtStart: administratorSessionAtStart
+            administratorSessionAtStart: administratorSessionAtStart,
+            scopeGeneration: conversationGenerationAtStart
         ) {
             isProcessing = true
             avatarState = .thinking
@@ -192,7 +199,8 @@ final class AssistantViewModel: ObservableObject {
         if let request = makeOnlineSearchRequest(
             from: input,
             scope: conversationScope,
-            administratorSessionAtStart: administratorSessionAtStart
+            administratorSessionAtStart: administratorSessionAtStart,
+            scopeGeneration: conversationGenerationAtStart
         ) {
             isProcessing = true
             avatarState = .thinking
@@ -294,7 +302,8 @@ final class AssistantViewModel: ObservableObject {
 
             guard isConversationScopeCurrent(
                 conversationScope,
-                administratorSessionAtStart: administratorSessionAtStart
+                administratorSessionAtStart: administratorSessionAtStart,
+                generation: conversationGenerationAtStart
             ) else {
                 return
             }
@@ -321,7 +330,8 @@ final class AssistantViewModel: ObservableObject {
 
             guard isConversationScopeCurrent(
                 conversationScope,
-                administratorSessionAtStart: administratorSessionAtStart
+                administratorSessionAtStart: administratorSessionAtStart,
+                generation: conversationGenerationAtStart
             ) else {
                 return
             }
@@ -362,7 +372,8 @@ final class AssistantViewModel: ObservableObject {
         pendingOnlineSearch = nil
         guard isConversationScopeCurrent(
             request.scope,
-            administratorSessionAtStart: request.administratorSessionAtStart
+            administratorSessionAtStart: request.administratorSessionAtStart,
+            generation: request.scopeGeneration
         ) else {
             isProcessing = false
             avatarState = .idle
@@ -384,7 +395,8 @@ final class AssistantViewModel: ObservableObject {
         pendingOnlineSearch = nil
         guard isConversationScopeCurrent(
             request.scope,
-            administratorSessionAtStart: request.administratorSessionAtStart
+            administratorSessionAtStart: request.administratorSessionAtStart,
+            generation: request.scopeGeneration
         ) else {
             isProcessing = false
             avatarState = .idle
@@ -407,7 +419,8 @@ final class AssistantViewModel: ObservableObject {
         pendingConversationTranslation = nil
         guard isConversationScopeCurrent(
             request.scope,
-            administratorSessionAtStart: request.administratorSessionAtStart
+            administratorSessionAtStart: request.administratorSessionAtStart,
+            generation: request.scopeGeneration
         ) else {
             isProcessing = false
             avatarState = .idle
@@ -432,7 +445,8 @@ final class AssistantViewModel: ObservableObject {
         pendingConversationTranslation = nil
         guard isConversationScopeCurrent(
             request.scope,
-            administratorSessionAtStart: request.administratorSessionAtStart
+            administratorSessionAtStart: request.administratorSessionAtStart,
+            generation: request.scopeGeneration
         ) else {
             isProcessing = false
             avatarState = .idle
@@ -576,6 +590,7 @@ final class AssistantViewModel: ObservableObject {
         let isAdministrator = administratorAuthenticator.isAuthenticated
         let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
         let conversationScope: AIConversationScope = isAdministrator ? .administrator : .guest
+        let conversationGenerationAtStart = conversationScopeGeneration
         let recentContext = isAdministrator ? memoryStore.mediumTermContext() : ""
         let humorContext = isAdministrator ? memoryStore.humorContext() : ""
         let prompt = """
@@ -600,7 +615,8 @@ final class AssistantViewModel: ObservableObject {
                   !voiceManager.shouldSuppressAllProactivePrompts,
                   isConversationScopeCurrent(
                     conversationScope,
-                    administratorSessionAtStart: administratorSessionAtStart
+                    administratorSessionAtStart: administratorSessionAtStart,
+                    generation: conversationGenerationAtStart
                   ) else { return }
 
             let response = generated.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -685,7 +701,8 @@ final class AssistantViewModel: ObservableObject {
     private func makeOnlineSearchRequest(
         from input: String,
         scope: AIConversationScope,
-        administratorSessionAtStart: Date?
+        administratorSessionAtStart: Date?,
+        scopeGeneration: UUID
     ) -> OnlineSearchRequest? {
         let socialPrefixes: [(String, SocialPlatform)] = [
             ("TikTokで検索して:", .tiktok),
@@ -702,7 +719,7 @@ final class AssistantViewModel: ObservableObject {
             let query = String(input.dropFirst(prefix.count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return nil }
-            return OnlineSearchRequest(query: platform.searchQuery(for: query), scope: scope, administratorSessionAtStart: administratorSessionAtStart)
+            return OnlineSearchRequest(query: platform.searchQuery(for: query), scope: scope, administratorSessionAtStart: administratorSessionAtStart, scopeGeneration: scopeGeneration)
         }
 
         let prefixes = [
@@ -721,7 +738,7 @@ final class AssistantViewModel: ObservableObject {
                 let query = String(input.dropFirst(prefix.count))
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !query.isEmpty else { return nil }
-                return OnlineSearchRequest(query: query, scope: scope, administratorSessionAtStart: administratorSessionAtStart)
+                return OnlineSearchRequest(query: query, scope: scope, administratorSessionAtStart: administratorSessionAtStart, scopeGeneration: scopeGeneration)
             }
         }
 
@@ -729,7 +746,7 @@ final class AssistantViewModel: ObservableObject {
             let query = String(input.dropLast("について調べて".count))
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !query.isEmpty else { return nil }
-            return OnlineSearchRequest(query: query, scope: scope, administratorSessionAtStart: administratorSessionAtStart)
+            return OnlineSearchRequest(query: query, scope: scope, administratorSessionAtStart: administratorSessionAtStart, scopeGeneration: scopeGeneration)
         }
 
         return nil
@@ -738,7 +755,8 @@ final class AssistantViewModel: ObservableObject {
     private func makeConversationTranslationRequest(
         from input: String,
         scope: AIConversationScope,
-        administratorSessionAtStart: Date?
+        administratorSessionAtStart: Date?,
+        scopeGeneration: UUID
     ) -> ConversationTranslationRequest? {
         let patterns: [(String, TranslationLanguage)] = [
             ("英語にして:", .english),
@@ -773,7 +791,8 @@ final class AssistantViewModel: ObservableObject {
                 sourceText: sourceText,
                 targetLanguage: targetLanguage,
                 scope: scope,
-                administratorSessionAtStart: administratorSessionAtStart
+                administratorSessionAtStart: administratorSessionAtStart,
+                scopeGeneration: scopeGeneration
             )
         }
 
@@ -878,6 +897,7 @@ struct ConversationTranslationRequest: Identifiable {
     let targetLanguage: TranslationLanguage
     let scope: AIConversationScope
     let administratorSessionAtStart: Date?
+    let scopeGeneration: UUID
 }
 
 
@@ -886,4 +906,5 @@ struct OnlineSearchRequest: Identifiable {
     let query: String
     let scope: AIConversationScope
     let administratorSessionAtStart: Date?
+    let scopeGeneration: UUID
 }
