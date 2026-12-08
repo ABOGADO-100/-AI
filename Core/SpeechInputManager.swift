@@ -7,6 +7,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
     @Published var isListening = false
     @Published var transcript = ""
     @Published var errorMessage: String?
+    @Published private(set) var permissionsGranted = false
     @Published private(set) var isFinalizingSpeakerAnalysis = false
     @Published private(set) var sessionSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
@@ -34,21 +35,37 @@ final class SpeechInputManager: NSObject, ObservableObject {
     }
 
     func requestPermissions() async -> Bool {
+        permissionsGranted = false
         let speechAuthorized = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { status in
                 continuation.resume(returning: status == .authorized)
             }
         }
 
-        let microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
+        guard speechAuthorized else {
+            errorMessage = "音声認識の許可が必要です。iPhoneの設定でSTLAの音声認識を有効にしてください。"
+            return false
+        }
 
-        return speechAuthorized && microphoneAuthorized
+        let microphoneAuthorized = await AVAudioApplication.requestRecordPermission()
+        guard microphoneAuthorized else {
+            errorMessage = "マイクの許可が必要です。iPhoneの設定でSTLAのマイクを有効にしてください。"
+            return false
+        }
+
+        permissionsGranted = true
+        errorMessage = nil
+        return true
     }
 
     func startListening(
         onSpeakerWindow: @escaping @MainActor ([Float], Double) -> SpeakerRecognition
     ) {
         guard !isListening else { return }
+        guard permissionsGranted else {
+            errorMessage = "音声入力の許可がまだありません。設定を確認してください。"
+            return
+        }
         guard !isFinalizingSpeakerAnalysis else {
             errorMessage = "話者確認を整理しています。少し待ってからもう一度お試しください。"
             return
