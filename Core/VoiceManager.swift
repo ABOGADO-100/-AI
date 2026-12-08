@@ -99,6 +99,8 @@ final class VoiceManager: ObservableObject {
             return
         }
 
+        // Replace any queued utterance so old speech cannot overlap a newer reply.
+        synthesizer.stopSpeaking(at: .immediate)
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = 0.5
         utterance.voice = contextSettings.preferredJapaneseVoice()
