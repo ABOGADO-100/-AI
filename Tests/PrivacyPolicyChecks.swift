@@ -361,17 +361,42 @@ struct PrivacyPolicyChecks {
             "Learning context did not protect system and safety boundaries"
         )
 
-        for _ in 0..<3 {
-            learningStore.recordFeedback(isHelpful: true, responseLength: 80)
-            learningStore.recordFeedback(isHelpful: false, responseLength: 220)
+        let privatePromptSentinel = "PRIVATE-PROMPT-SENTINEL-DO-NOT-PERSIST"
+        let privateResponseSentinel = "PRIVATE-RESPONSE-SENTINEL-DO-NOT-PERSIST"
+        let helpfulResponse = privateResponseSentinel + String(repeating: "短", count: 80)
+        let unhelpfulResponse = privateResponseSentinel + String(repeating: "長", count: 220)
+        for _ in 0..<4 {
+            learningStore.recordFeedback(
+                isHelpful: true,
+                inputLength: privatePromptSentinel.count,
+                responseText: helpfulResponse
+            )
+            learningStore.recordFeedback(
+                isHelpful: false,
+                inputLength: privatePromptSentinel.count,
+                responseText: unhelpfulResponse
+            )
         }
         precondition(
-            learningStore.helpfulFeedbackCount == 3 && learningStore.unhelpfulFeedbackCount == 3,
+            learningStore.helpfulFeedbackCount == 4 && learningStore.unhelpfulFeedbackCount == 4,
             "Aggregate feedback totals were not tracked"
         )
         precondition(
-            learningStore.responseStyleGuidance.contains("簡潔に"),
-            "Feedback-derived style guidance did not favor shorter helpful responses"
+            learningStore.networkTrainingSampleCount == 8,
+            "Local neural network was not trained on each explicit rating"
+        )
+        precondition(
+            learningStore.responseStyleGuidance(for: "回答の好みを調整してください。")
+                .contains("ニューラル学習モデル"),
+            "Neural model did not produce personalized style guidance"
+        )
+        let learningFileURL = learningDirectory.appendingPathComponent("adaptive-learning.json")
+        let learningFileData = try! Data(contentsOf: learningFileURL)
+        let persistedLearningText = String(decoding: learningFileData, as: UTF8.self)
+        precondition(
+            !persistedLearningText.contains(privatePromptSentinel)
+                && !persistedLearningText.contains(privateResponseSentinel),
+            "Raw prompt or response text was stored in the learning data"
         )
 
         let reloadedLearningStore = AdaptiveLearningStore(
@@ -383,9 +408,13 @@ struct PrivacyPolicyChecks {
             "Learning rules did not persist across reload"
         )
         precondition(
-            reloadedLearningStore.helpfulFeedbackCount == 3
-                && reloadedLearningStore.unhelpfulFeedbackCount == 3,
+            reloadedLearningStore.helpfulFeedbackCount == 4
+                && reloadedLearningStore.unhelpfulFeedbackCount == 4,
             "Aggregate learning feedback did not persist across reload"
+        )
+        precondition(
+            reloadedLearningStore.networkTrainingSampleCount == 8,
+            "Neural network weights or training count did not persist across reload"
         )
         if let learningRuleID = reloadedLearningStore.rules.first?.id {
             reloadedLearningStore.removeRule(id: learningRuleID)
@@ -394,7 +423,8 @@ struct PrivacyPolicyChecks {
         reloadedLearningStore.clearAll()
         precondition(
             reloadedLearningStore.helpfulFeedbackCount == 0
-                && reloadedLearningStore.unhelpfulFeedbackCount == 0,
+                && reloadedLearningStore.unhelpfulFeedbackCount == 0
+                && reloadedLearningStore.networkTrainingSampleCount == 0,
             "Clearing adaptive learning did not reset feedback aggregates"
         )
 
