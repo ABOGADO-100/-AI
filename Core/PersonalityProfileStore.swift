@@ -58,7 +58,7 @@ final class PersonalityProfileStore: ObservableObject {
         }
     }
 
-    private struct PersistedState: Codable {
+    private struct PersistedState: Codable, Equatable {
         var traits = Traits.baseline
         var pendingProposal: AdjustmentProposal?
         var approvedAdjustmentCount = 0
@@ -156,8 +156,12 @@ final class PersonalityProfileStore: ObservableObject {
             createdAt: .now
         )
         pendingProposal = proposal
-        persist()
-        return persistenceErrorMessage == nil ? proposal.id : nil
+        guard persist() else {
+            pendingProposal = nil
+            state.pendingProposal = nil
+            return nil
+        }
+        return proposal.id
     }
 
     @discardableResult
@@ -171,11 +175,22 @@ final class PersonalityProfileStore: ObservableObject {
             return false
         }
 
+        let previousTraits = traits
+        let previousProposal = pendingProposal
+        let previousCount = approvedAdjustmentCount
         traits = proposal.proposedTraits.clamped()
         pendingProposal = nil
         approvedAdjustmentCount += 1
-        persist()
-        return persistenceErrorMessage == nil
+        guard persist() else {
+            traits = previousTraits
+            pendingProposal = previousProposal
+            approvedAdjustmentCount = previousCount
+            state.traits = previousTraits
+            state.pendingProposal = previousProposal
+            state.approvedAdjustmentCount = previousCount
+            return false
+        }
+        return true
     }
 
     @discardableResult
@@ -188,20 +203,39 @@ final class PersonalityProfileStore: ObservableObject {
             return false
         }
 
+        let previousProposal = pendingProposal
+        let previousCount = rejectedAdjustmentCount
         pendingProposal = nil
         rejectedAdjustmentCount += 1
-        persist()
-        return persistenceErrorMessage == nil
+        guard persist() else {
+            pendingProposal = previousProposal
+            rejectedAdjustmentCount = previousCount
+            state.pendingProposal = previousProposal
+            state.rejectedAdjustmentCount = previousCount
+            return false
+        }
+        return true
     }
 
     @discardableResult
     func restoreDefaults(isAdministratorAuthenticated: Bool) -> Bool {
         guard isAdministratorAuthenticated else { return false }
+        let previousTraits = traits
+        let previousProposal = pendingProposal
+        let previousCount = approvedAdjustmentCount
         traits = .baseline
         pendingProposal = nil
         approvedAdjustmentCount += 1
-        persist()
-        return persistenceErrorMessage == nil
+        guard persist() else {
+            traits = previousTraits
+            pendingProposal = previousProposal
+            approvedAdjustmentCount = previousCount
+            state.traits = previousTraits
+            state.pendingProposal = previousProposal
+            state.approvedAdjustmentCount = previousCount
+            return false
+        }
+        return true
     }
 
     /// Guests receive only STLA's public baseline style. Administrator-specific
@@ -289,7 +323,8 @@ final class PersonalityProfileStore: ObservableObject {
         }
     }
 
-    private func persist() {
+    @discardableResult
+    private func persist() -> Bool {
         state.traits = traits
         state.pendingProposal = pendingProposal
         state.approvedAdjustmentCount = approvedAdjustmentCount
@@ -307,8 +342,10 @@ final class PersonalityProfileStore: ObservableObject {
             try data.write(to: fileURL, options: [.atomic])
             #endif
             persistenceErrorMessage = nil
+            return true
         } catch {
             persistenceErrorMessage = "人格プロファイルを端末内の保護領域へ保存できませんでした。"
+            return false
         }
     }
 }
