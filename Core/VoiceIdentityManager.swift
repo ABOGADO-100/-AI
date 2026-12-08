@@ -373,9 +373,6 @@ final class VoiceIdentityManager: ObservableObject {
             saveQuery[kSecValueData as String] = data
             let addStatus = SecItemAdd(saveQuery as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
-                if addStatus == errSecPasscodeNotSet {
-                    throw VoiceIdentityError.devicePasscodeRequired
-                }
                 throw VoiceIdentityError.keychainFailed
             }
         } else if updateStatus != errSecSuccess {
@@ -658,9 +655,6 @@ final class VoiceIdentityManager: ObservableObject {
         saveQuery[kSecValueData as String] = data
         let status = SecItemAdd(saveQuery as CFDictionary, nil)
         guard status == errSecSuccess else {
-            if status == errSecPasscodeNotSet {
-                throw VoiceIdentityError.devicePasscodeRequired
-            }
             throw VoiceIdentityError.keychainFailed
         }
     }
