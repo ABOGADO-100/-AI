@@ -331,6 +331,87 @@ struct PrivacyPolicyChecks {
             "Memory storage error did not provide actionable context"
         )
 
-        print("Privacy, search, memory, speech, and response-cancellation checks passed: \(cases.count + 53) assertions")
+        // Adaptive learning stores only explicit administrator notes and
+        // aggregate response-length feedback; it never stores conversation text.
+        let learningDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Adaptive-Learning-Tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: learningDirectory) }
+        let learningStore = AdaptiveLearningStore(storageDirectory: learningDirectory, now: { testNow })
+        precondition(
+            learningStore.addRule("回答は最初に要点を示してから説明する", kind: .preference),
+            "Administrator learning rule was not stored"
+        )
+        precondition(learningStore.rules.count == 1, "Learning rule count was incorrect")
+        precondition(
+            learningStore.addRule("回答は最初に要点を示してから説明する", kind: .preference),
+            "Duplicate learning rule should be idempotent"
+        )
+        precondition(learningStore.rules.count == 1, "Duplicate learning rule was stored twice")
+        precondition(
+            !learningStore.addRule("password: never-store-this", kind: .reference),
+            "Sensitive learning rule was accepted"
+        )
+        let appliedLearningContext = learningStore.learningContext()
+        precondition(
+            appliedLearningContext.contains("最初に要点"),
+            "Learning rule was not provided as personalization context"
+        )
+        precondition(
+            appliedLearningContext.contains("安全規則"),
+            "Learning context did not protect system and safety boundaries"
+        )
+
+        for _ in 0..<3 {
+            learningStore.recordFeedback(isHelpful: true, responseLength: 80)
+            learningStore.recordFeedback(isHelpful: false, responseLength: 220)
+        }
+        precondition(
+            learningStore.helpfulFeedbackCount == 3 && learningStore.unhelpfulFeedbackCount == 3,
+            "Aggregate feedback totals were not tracked"
+        )
+        precondition(
+            learningStore.responseStyleGuidance.contains("簡潔に"),
+            "Feedback-derived style guidance did not favor shorter helpful responses"
+        )
+
+        let reloadedLearningStore = AdaptiveLearningStore(
+            storageDirectory: learningDirectory,
+            now: { testNow }
+        )
+        precondition(
+            reloadedLearningStore.rules.contains(where: { $0.text.contains("最初に要点") }),
+            "Learning rules did not persist across reload"
+        )
+        precondition(
+            reloadedLearningStore.helpfulFeedbackCount == 3
+                && reloadedLearningStore.unhelpfulFeedbackCount == 3,
+            "Aggregate learning feedback did not persist across reload"
+        )
+        if let learningRuleID = reloadedLearningStore.rules.first?.id {
+            reloadedLearningStore.removeRule(id: learningRuleID)
+        }
+        precondition(reloadedLearningStore.rules.isEmpty, "Learning rule removal failed")
+        reloadedLearningStore.clearAll()
+        precondition(
+            reloadedLearningStore.helpfulFeedbackCount == 0
+                && reloadedLearningStore.unhelpfulFeedbackCount == 0,
+            "Clearing adaptive learning did not reset feedback aggregates"
+        )
+
+        let blockedLearningPath = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Blocked-Learning-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: blockedLearningPath) }
+        _ = FileManager.default.createFile(
+            atPath: blockedLearningPath.path,
+            contents: Data("not-a-directory".utf8)
+        )
+        let blockedLearningStore = AdaptiveLearningStore(storageDirectory: blockedLearningPath)
+        _ = blockedLearningStore.addRule("保存失敗の検出")
+        precondition(
+            blockedLearningStore.persistenceErrorMessage != nil,
+            "Adaptive learning storage failure was not surfaced"
+        )
+
+        print("Privacy, search, memory, speech, response-cancellation, and adaptive-learning checks passed: \(cases.count + 67) assertions")
     }
 }
