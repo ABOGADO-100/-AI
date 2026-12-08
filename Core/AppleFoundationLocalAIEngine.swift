@@ -4,7 +4,9 @@ import FoundationModels
 @available(iOS 26.0, *)
 @MainActor
 final class AppleFoundationLocalAIEngine: LocalAIEngine {
-    private let session: LanguageModelSession
+    private let instructions: String
+    private var administratorSession: LanguageModelSession?
+    private var guestSession: LanguageModelSession?
 
     init(personality: AssistantPersonality = .defaultPersonality) {
         let instructions = """
@@ -54,18 +56,51 @@ final class AppleFoundationLocalAIEngine: LocalAIEngine {
         - open_stla_settings ツールは、ユーザーがSTLAの設定を開くよう明確に頼んだ場合だけ使用します。
         - 無関係な依頼にツールを使用しません。
         """
-        self.session = LanguageModelSession(
-            tools: [OpenSTLASettingsTool()],
-            instructions: instructions
-        )
+        self.instructions = instructions
     }
 
-    func generateResponse(for input: String) async -> String {
+    func generateResponse(for input: String, scope: AIConversationScope) async -> String {
+        let activeSession: LanguageModelSession
+        switch scope {
+        case .administrator:
+            if let existing = administratorSession {
+                activeSession = existing
+            } else {
+                let created = makeSession()
+                administratorSession = created
+                activeSession = created
+            }
+        case .guest:
+            if let existing = guestSession {
+                activeSession = existing
+            } else {
+                let created = makeSession()
+                guestSession = created
+                activeSession = created
+            }
+        }
+
         do {
-            let response = try await session.respond(to: input)
+            let response = try await activeSession.respond(to: input)
             return response.content
         } catch {
             return "ローカルAIの応答中に問題が起きました。少し調子を整えてから、もう一度お試しください。"
         }
+    }
+
+    func resetConversation(for scope: AIConversationScope) {
+        switch scope {
+        case .administrator:
+            administratorSession = nil
+        case .guest:
+            guestSession = nil
+        }
+    }
+
+    private func makeSession() -> LanguageModelSession {
+        LanguageModelSession(
+            tools: [OpenSTLASettingsTool()],
+            instructions: instructions
+        )
     }
 }
