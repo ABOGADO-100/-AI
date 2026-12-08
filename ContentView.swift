@@ -27,7 +27,14 @@ struct ContentView: View {
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 4)
 
-                if assistant.speechInput.isListening {
+                if assistant.speechInput.isFinalizingSpeakerAnalysis {
+                    Text("音声入力を終了し、話者確認を整理しています…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
+                } else if assistant.speechInput.isListening {
                     Text("録音中：会話相手の声を端末内で確認しています。周囲の人が録音対象になる場合は、先に説明と同意を得てください。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -113,6 +120,7 @@ struct ContentView: View {
                     .disabled(
                         assistant.isProcessing
                         || assistant.speechInput.isListening
+                        || assistant.speechInput.isFinalizingSpeakerAnalysis
                         || !assistant.administratorAuthenticator.voiceIdentityManager.canIdentifySpeakers
                     )
 
@@ -129,7 +137,10 @@ struct ContentView: View {
                             .font(.system(size: 30))
                     }
                     .accessibilityLabel(assistant.speechInput.isListening ? "音声入力を終了" : "音声入力を開始")
-                    .disabled(assistant.isProcessing && !assistant.speechInput.isListening)
+                    .disabled(
+                        (assistant.isProcessing || assistant.speechInput.isFinalizingSpeakerAnalysis)
+                        && !assistant.speechInput.isListening
+                    )
 
                     TextField("ストラに話しかける", text: $assistant.inputText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
@@ -145,6 +156,7 @@ struct ContentView: View {
                         assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         || assistant.isProcessing
                         || assistant.speechInput.isListening
+                        || assistant.speechInput.isFinalizingSpeakerAnalysis
                     )
                 }
                 .padding()
