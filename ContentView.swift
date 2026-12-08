@@ -315,6 +315,9 @@ private struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var assistant: AssistantViewModel
     @State private var confirmsMemoryDeletion = false
+    @State private var confirmsLearningDeletion = false
+    @State private var learningRuleDraft = ""
+    @State private var learningStatusMessage: String?
 
     private static func timeToday(minutes: Int) -> Date {
         Calendar.current.date(
@@ -397,6 +400,88 @@ private struct SettingsView: View {
                     Text("「暇」「雑学」「ストラの興味」などで、雑学や話題の提案も頼めます。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                Section("自己学習・深層学習") {
+                    Toggle(
+                        "自己学習を有効化",
+                        isOn: $assistant.companionPreferences.selfLearningEnabled
+                    )
+                    Text("管理者が明示的に教えた学習メモと、回答への評価傾向を端末内に保存し、次回以降の管理者向け回答へ反映します。会話全文・音声・検索履歴を学習データとして保存しません。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Toggle(
+                        "端末内の深層学習モデルを使用",
+                        isOn: Binding(
+                            get: { assistant.companionPreferences.onDeviceDeepLearningEnabled },
+                            set: { assistant.setOnDeviceDeepLearningEnabled($0) }
+                        )
+                    )
+                    Text(assistant.deepLearningStatusText)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Text("深層学習モデルは学習済みモデルを端末内で推論に使用します。モデルの重み自体を会話から自動再訓練する機能はAppleのFoundation Modelsでは提供されていないため、ストラの個人化は明示的な学習メモと評価傾向の蓄積で行います。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    TextField("ストラに学習させる内容", text: $learningRuleDraft, axis: .vertical)
+                        .lineLimit(2...4)
+                    Button("学習メモを登録") {
+                        let succeeded = assistant.teachAdaptiveLearningRule(learningRuleDraft)
+                        if succeeded {
+                            learningRuleDraft = ""
+                            learningStatusMessage = "学習メモを端末内に保存しました。"
+                        } else if !assistant.administratorAuthenticator.isAuthenticated {
+                            learningStatusMessage = "登録には管理者認証が必要です。"
+                        } else if !assistant.companionPreferences.selfLearningEnabled {
+                            learningStatusMessage = "自己学習を有効にしてください。"
+                        } else {
+                            learningStatusMessage = "保存できませんでした。内容・秘密情報・保存上限・保存領域を確認してください。"
+                        }
+                    }
+                    .disabled(
+                        !assistant.administratorAuthenticator.isAuthenticated
+                        || !assistant.companionPreferences.selfLearningEnabled
+                        || learningRuleDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    )
+
+                    if let learningStatusMessage {
+                        Text(learningStatusMessage)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let learningError = assistant.adaptiveLearningStore.persistenceErrorMessage {
+                        Label(learningError, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+
+                    LabeledContent("登録した学習メモ", value: "\(assistant.adaptiveLearningStore.rules.count) / 60")
+                    LabeledContent("役に立った評価", value: "\(assistant.adaptiveLearningStore.helpfulFeedbackCount)件")
+                    LabeledContent("改善が必要な評価", value: "\(assistant.adaptiveLearningStore.unhelpfulFeedbackCount)件")
+
+                    ForEach(assistant.adaptiveLearningStore.rules) { rule in
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(rule.kind.displayName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("削除", role: .destructive) {
+                                    assistant.adaptiveLearningStore.removeRule(id: rule.id)
+                                }
+                                .font(.caption)
+                            }
+                            Text(rule.text)
+                                .font(.subheadline)
+                        }
+                    }
+
+                    Button("自己学習データをすべて削除", role: .destructive) {
+                        confirmsLearningDeletion = true
+                    }
                 }
 
                 Section("言語") {
@@ -546,6 +631,19 @@ private struct SettingsView: View {
                 }
             }
             .navigationTitle("設定")
+            .confirmationDialog(
+                "自己学習データを削除しますか？",
+                isPresented: $confirmsLearningDeletion,
+                titleVisibility: .visible
+            ) {
+                Button("自己学習データを削除", role: .destructive) {
+                    assistant.adaptiveLearningStore.clearAll()
+                    learningStatusMessage = "自己学習メモと評価傾向を削除しました。"
+                }
+                Button("キャンセル", role: .cancel) { }
+            } message: {
+                Text("登録済み学習メモと評価傾向を削除します。長期・中期記憶は削除されません。")
+            }
             .alert("すべての記憶を削除しますか？", isPresented: $confirmsMemoryDeletion) {
                 Button("削除", role: .destructive) {
                     assistant.memoryStore.clearAll()
