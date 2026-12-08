@@ -203,10 +203,18 @@ final class MemoryStore: ObservableObject {
     }
 
     private func score(_ memory: Memory) -> Double {
-        let recency = memory.lastUsedAt.map {
-            max(0, 1 - Date().timeIntervalSince($0) / (60 * 60 * 24 * 30))
-        } ?? 0
-        return Double(memory.useCount) * 0.25 + recency + (memory.kind == .humor ? 0.5 : 0)
+        let recency: Double
+        if let lastUsedAt = memory.lastUsedAt {
+            let elapsedSeconds = Date().timeIntervalSince(lastUsedAt)
+            let elapsedDays = elapsedSeconds / 86_400.0
+            recency = max(0.0, 1.0 - elapsedDays / 30.0)
+        } else {
+            recency = 0.0
+        }
+
+        let usageScore = Double(memory.useCount) * 0.25
+        let humorBonus: Double = memory.kind == .humor ? 0.5 : 0.0
+        return usageScore + recency + humorBonus
     }
 
     private func loadMediumTerm() {
