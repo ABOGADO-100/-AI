@@ -254,8 +254,8 @@ struct PrivacyPolicyChecks {
             "Fresh movement data did not suppress proactive speech"
         )
         precondition(
-            decisionBase(true, false, true, false, false, true, 12, freshLocationTime, false, nowForSpeech) == .moving,
-            "Fast travel was not conservatively classified as movement"
+            decisionBase(true, false, true, false, false, true, 12, freshLocationTime, false, nowForSpeech) == .offlineFastTravel,
+            "Offline fast travel did not return its specific suppression reason"
         )
         precondition(
             decisionBase(true, false, true, false, false, true, 0.5, freshLocationTime, false, nowForSpeech) == .allow,
