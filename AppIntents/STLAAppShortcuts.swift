@@ -2,7 +2,7 @@ import AppIntents
 import Foundation
 
 struct OpenSTLAIntent: AppIntent {
-    static var title: LocalizedStringResource = "STLAを開く"
+    static var title: LocalizedStringResource = "\(.applicationName)を開く"
     static var description = IntentDescription("STLAを起動して会話を開始します。")
     static var openAppWhenRun = true
 
@@ -12,7 +12,7 @@ struct OpenSTLAIntent: AppIntent {
 }
 
 struct STLAStartDailyRecapIntent: AppIntent {
-    static var title: LocalizedStringResource = "ストラに今日のまとめを頼む"
+    static var title: LocalizedStringResource = "\(.applicationName)に今日のまとめを頼む"
     static var description = IntentDescription("STLAを開いて、今日の振り返りを開始します。")
     static var openAppWhenRun = true
 
@@ -23,7 +23,7 @@ struct STLAStartDailyRecapIntent: AppIntent {
 }
 
 struct STLAStartQuizIntent: AppIntent {
-    static var title: LocalizedStringResource = "ストラとクイズを始める"
+    static var title: LocalizedStringResource = "\(.applicationName)とクイズを始める"
     static var description = IntentDescription("STLAを開いて、短いクイズを開始します。")
     static var openAppWhenRun = true
 
@@ -34,7 +34,7 @@ struct STLAStartQuizIntent: AppIntent {
 }
 
 struct STLAStartShiritoriIntent: AppIntent {
-    static var title: LocalizedStringResource = "ストラとしりとりを始める"
+    static var title: LocalizedStringResource = "\(.applicationName)としりとりを始める"
     static var description = IntentDescription("STLAを開いて、しりとりを開始します。")
     static var openAppWhenRun = true
 
@@ -49,27 +49,27 @@ struct STLAAppShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: OpenSTLAIntent(),
             phrases: [
-                "STLAを開く",
-                "STLAと話す"
+                "\(.applicationName)を開く",
+                "\(.applicationName)と話す"
             ],
-            shortTitle: "STLAを開く",
+            shortTitle: "\(.applicationName)を開く",
             systemImageName: "sparkles"
         )
         AppShortcut(
             intent: STLAStartDailyRecapIntent(),
-            phrases: ["ストラに今日のまとめを頼む"],
+            phrases: ["\(.applicationName)に今日のまとめを頼む"],
             shortTitle: "今日のまとめ",
             systemImageName: "calendar"
         )
         AppShortcut(
             intent: STLAStartQuizIntent(),
-            phrases: ["ストラとクイズを始める"],
+            phrases: ["\(.applicationName)とクイズを始める"],
             shortTitle: "クイズ",
             systemImageName: "questionmark.circle"
         )
         AppShortcut(
             intent: STLAStartShiritoriIntent(),
-            phrases: ["ストラとしりとりを始める"],
+            phrases: ["\(.applicationName)としりとりを始める"],
             shortTitle: "しりとり",
             systemImageName: "character.book.closed"
         )
