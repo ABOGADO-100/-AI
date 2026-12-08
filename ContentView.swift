@@ -55,6 +55,13 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal)
                         .padding(.bottom, 4)
+                } else if let speechError = assistant.speechInput.errorMessage {
+                    Text(speechError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
+                        .padding(.bottom, 4)
                 }
 
                 ScrollView {
