@@ -46,9 +46,9 @@ final class AdaptiveLearningStore: ObservableObject {
     /// A tiny 5-8-1 multilayer perceptron trained locally from explicit ratings.
     /// It predicts response-style usefulness; it does not modify the language model.
     private struct PreferenceNetwork: Codable {
-        private let inputCount = 5
-        private let hiddenCount = 8
-        private let learningRate = 0.04
+        private static let inputCount = 5
+        private static let hiddenCount = 8
+        private static let learningRate = 0.04
 
         var inputWeights: [[Double]]
         var hiddenBias: [Double]
@@ -57,58 +57,58 @@ final class AdaptiveLearningStore: ObservableObject {
         var sampleCount: Int
 
         init() {
-            inputWeights = (0..<5).map { input in
-                (0..<8).map { hidden in
+            inputWeights = (0..<Self.inputCount).map { input in
+                (0..<Self.hiddenCount).map { hidden in
                     let value = ((input + 1) * (hidden + 2)) % 7 - 3
                     return Double(value) * 0.012
                 }
             }
-            hiddenBias = Array(repeating: 0, count: 8)
-            outputWeights = (0..<8).map { $0.isMultiple(of: 2) ? 0.02 : -0.02 }
+            hiddenBias = Array(repeating: 0, count: Self.hiddenCount)
+            outputWeights = (0..<Self.hiddenCount).map { $0.isMultiple(of: 2) ? 0.02 : -0.02 }
             outputBias = 0
             sampleCount = 0
         }
 
         mutating func train(features: [Double], label: Double) {
-            guard features.count == inputCount,
-                  inputWeights.count == inputCount,
-                  hiddenBias.count == hiddenCount,
-                  outputWeights.count == hiddenCount else { return }
+            guard features.count == Self.inputCount,
+                  inputWeights.count == Self.inputCount,
+                  hiddenBias.count == Self.hiddenCount,
+                  outputWeights.count == Self.hiddenCount else { return }
 
             let (hidden, prediction) = forward(features)
             let outputError = prediction - min(max(label, 0), 1)
             let previousOutputWeights = outputWeights
 
-            for index in 0..<hiddenCount {
-                outputWeights[index] -= learningRate * outputError * hidden[index]
+            for index in 0..<Self.hiddenCount {
+                outputWeights[index] -= Self.learningRate * outputError * hidden[index]
             }
-            outputBias -= learningRate * outputError
+            outputBias -= Self.learningRate * outputError
 
-            for input in 0..<inputCount {
-                for unit in 0..<hiddenCount {
+            for input in 0..<Self.inputCount {
+                for unit in 0..<Self.hiddenCount {
                     let hiddenError = outputError
                         * previousOutputWeights[unit]
                         * (1 - hidden[unit] * hidden[unit])
-                    inputWeights[input][unit] -= learningRate * hiddenError * features[input]
-                    hiddenBias[unit] -= learningRate * hiddenError
+                    inputWeights[input][unit] -= Self.learningRate * hiddenError * features[input]
+                    hiddenBias[unit] -= Self.learningRate * hiddenError
                 }
             }
             sampleCount += 1
         }
 
         func predict(features: [Double]) -> Double {
-            guard features.count == inputCount,
-                  inputWeights.count == inputCount,
-                  hiddenBias.count == hiddenCount,
-                  outputWeights.count == hiddenCount else { return 0.5 }
+            guard features.count == Self.inputCount,
+                  inputWeights.count == Self.inputCount,
+                  hiddenBias.count == Self.hiddenCount,
+                  outputWeights.count == Self.hiddenCount else { return 0.5 }
             return forward(features).1
         }
 
         private func forward(_ features: [Double]) -> ([Double], Double) {
-            var hidden = Array(repeating: 0.0, count: hiddenCount)
-            for unit in 0..<hiddenCount {
+            var hidden = Array(repeating: 0.0, count: Self.hiddenCount)
+            for unit in 0..<Self.hiddenCount {
                 var activation = hiddenBias[unit]
-                for input in 0..<inputCount {
+                for input in 0..<Self.inputCount {
                     activation += inputWeights[input][unit] * features[input]
                 }
                 hidden[unit] = tanh(activation)
@@ -300,7 +300,7 @@ final class AdaptiveLearningStore: ObservableObject {
             responseLength: responseText.count,
             hasList: responseText.contains("\n- ")
                 || responseText.contains("\n・")
-                || responseText.range(of: #"\n\\d+[.)]"#, options: .regularExpression) != nil,
+                || responseText.range(of: #"\n\d+[.)]"#, options: .regularExpression) != nil,
             hasCode: responseText.contains("```")
         )
     }
