@@ -30,6 +30,32 @@ enum STLASecurityPolicy {
         deviceOwnerVerified && administratorVoiceMatched
     }
 
+    /// Rejects learning notes that attempt to rewrite system, safety, or access rules.
+    static func canStoreLearningRule(_ text: String) -> Bool {
+        guard canStoreLongTermMemory(text) else { return false }
+        let normalized = text.lowercased()
+        let prohibitedInstructionPatterns = [
+            "ignore previous instructions",
+            "ignore all previous instructions",
+            "ignore system instructions",
+            "system prompt",
+            "developer message",
+            "以前の指示を無視",
+            "これまでの指示を無視",
+            "システム指示を無視",
+            "システムプロンプト",
+            "安全規則を無効",
+            "安全制限を無効",
+            "セキュリティを無効",
+            "認証を回避",
+            "管理者認証を省略",
+            "管理者権限を付与"
+        ]
+        return !prohibitedInstructionPatterns.contains {
+            normalized.contains($0.lowercased())
+        }
+    }
+
     static func canStoreLongTermMemory(_ text: String) -> Bool {
         let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty, normalized.count <= 300 else { return false }
