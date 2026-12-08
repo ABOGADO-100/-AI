@@ -14,7 +14,6 @@ final class TranslationManager: ObservableObject {
         TranslationSession.Configuration(
             source: sourceLanguage.localeLanguage,
             target: targetLanguage.localeLanguage,
-            preferredStrategy: .highFidelity
         )
     }
 
