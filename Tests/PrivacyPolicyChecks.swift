@@ -144,6 +144,6 @@ struct PrivacyPolicyChecks {
         persisted.clearAll()
         precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
 
-        print("Privacy, search, and memory regression checks passed: \(cases.count + 23) assertions")
+        print("Privacy, search, and memory regression checks passed: \(cases.count + 27) assertions")
     }
 }
