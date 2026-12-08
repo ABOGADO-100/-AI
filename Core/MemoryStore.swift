@@ -40,14 +40,28 @@ final class MemoryStore: ObservableObject {
     private let fileURL: URL
     private let mediumTermFileURL: URL
     private let mediumTermLifetime: TimeInterval = 14 * 24 * 60 * 60
+    private let now: () -> Date
 
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let directory = base.appendingPathComponent("STLA", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
+    convenience init() {
+        self.init(storageDirectory: nil)
+    }
+
+    /// Injectable storage and clock keep persistence/expiry tests isolated from real user data.
+    init(storageDirectory: URL?, now: @escaping () -> Date = { Date() }) {
+        let directory: URL
+        if let storageDirectory {
+            directory = storageDirectory
+        } else {
+            let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            directory = base.appendingPathComponent("STLA", isDirectory: true)
+        }
+
+        self.now = now
         self.fileURL = directory.appendingPathComponent("memories.json")
         self.mediumTermFileURL = directory.appendingPathComponent("medium-term-memories.json")
+
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? (directory as NSURL).setResourceValue(URLFileProtection.complete, forKey: .fileProtectionKey)
         load()
         loadMediumTerm()
         pruneMediumTerm()
@@ -65,7 +79,7 @@ final class MemoryStore: ObservableObject {
                 text: existing.text,
                 kind: kind == .general ? existing.kind : kind,
                 createdAt: existing.createdAt,
-                lastUsedAt: .now,
+                lastUsedAt: now(),
                 useCount: existing.useCount + 1
             )
         } else {
@@ -87,14 +101,16 @@ final class MemoryStore: ObservableObject {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
 
+        let normalized = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
         let previousLongTermCount = memories.count
         let previousMediumTermCount = mediumTermMemories.count
 
+        // Exact matching avoids deleting unrelated memories when a short word is requested.
         memories.removeAll {
-            $0.text.localizedCaseInsensitiveContains(value)
+            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
         }
         mediumTermMemories.removeAll {
-            $0.text.localizedCaseInsensitiveContains(value)
+            $0.text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) == normalized
         }
 
         if memories.count != previousLongTermCount {
@@ -105,6 +121,59 @@ final class MemoryStore: ObservableObject {
         }
     }
 
+    func forget(id: UUID) {
+        let previousLongTermCount = memories.count
+        let previousMediumTermCount = mediumTermMemories.count
+        memories.removeAll { $0.id == id }
+        mediumTermMemories.removeAll { $0.id == id }
+        if memories.count != previousLongTermCount { save() }
+        if mediumTermMemories.count != previousMediumTermCount { saveMediumTerm() }
+    }
+
+    /// Updates one item without changing its identity or original creation date.
+    /// Returns false when the text is unsafe, empty, or duplicates another item.
+    @discardableResult
+    func update(id: UUID, to text: String, kind: MemoryKind? = nil) -> Bool {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, STLASecurityPolicy.canStoreLongTermMemory(value) else { return false }
+
+        if let index = memories.firstIndex(where: { $0.id == id }) {
+            guard !memories.contains(where: { $0.id != id && $0.text.caseInsensitiveCompare(value) == .orderedSame }) else {
+                return false
+            }
+            let existing = memories[index]
+            memories[index] = Memory(
+                id: existing.id,
+                text: value,
+                kind: kind ?? existing.kind,
+                createdAt: existing.createdAt,
+                lastUsedAt: now(),
+                useCount: existing.useCount
+            )
+            save()
+            return true
+        }
+
+        if let index = mediumTermMemories.firstIndex(where: { $0.id == id }) {
+            guard !mediumTermMemories.contains(where: { $0.id != id && $0.text.caseInsensitiveCompare(value) == .orderedSame }) else {
+                return false
+            }
+            let existing = mediumTermMemories[index]
+            mediumTermMemories[index] = Memory(
+                id: existing.id,
+                text: value,
+                kind: kind ?? existing.kind,
+                createdAt: existing.createdAt,
+                lastUsedAt: now(),
+                useCount: existing.useCount
+            )
+            saveMediumTerm()
+            return true
+        }
+
+        return false
+    }
+
     func clear() {
         memories.removeAll()
         save()
@@ -112,6 +181,13 @@ final class MemoryStore: ObservableObject {
 
     func clearMediumTerm() {
         mediumTermMemories.removeAll()
+        saveMediumTerm()
+    }
+
+    func clearAll() {
+        memories.removeAll()
+        mediumTermMemories.removeAll()
+        save()
         saveMediumTerm()
     }
 
@@ -127,7 +203,7 @@ final class MemoryStore: ObservableObject {
                 text: existing.text,
                 kind: kind == .general ? existing.kind : kind,
                 createdAt: existing.createdAt,
-                lastUsedAt: .now,
+                lastUsedAt: now(),
                 useCount: existing.useCount + 1
             )
         } else {
@@ -170,10 +246,7 @@ final class MemoryStore: ObservableObject {
     }
 
     func forgetMediumTerm(_ text: String) {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        mediumTermMemories.removeAll { $0.text.localizedCaseInsensitiveContains(value) }
-        saveMediumTerm()
+        forget(text)
     }
 
     func context(limit: Int = 12) -> String {
@@ -192,18 +265,36 @@ final class MemoryStore: ObservableObject {
         let targets = Set(texts.map { $0.lowercased() })
         guard !targets.isEmpty else { return }
 
+        var longTermChanged = false
         memories = memories.map { memory in
             guard targets.contains(memory.text.lowercased()) else { return memory }
+            longTermChanged = true
             return Memory(
                 id: memory.id,
                 text: memory.text,
                 kind: memory.kind,
                 createdAt: memory.createdAt,
-                lastUsedAt: .now,
+                lastUsedAt: now(),
                 useCount: memory.useCount + 1
             )
         }
-        save()
+
+        var mediumTermChanged = false
+        mediumTermMemories = mediumTermMemories.map { memory in
+            guard targets.contains(memory.text.lowercased()) else { return memory }
+            mediumTermChanged = true
+            return Memory(
+                id: memory.id,
+                text: memory.text,
+                kind: memory.kind,
+                createdAt: memory.createdAt,
+                lastUsedAt: now(),
+                useCount: memory.useCount + 1
+            )
+        }
+
+        if longTermChanged { save() }
+        if mediumTermChanged { saveMediumTerm() }
     }
 
     private func rankedMemories(
@@ -235,7 +326,7 @@ final class MemoryStore: ObservableObject {
     private func score(_ memory: Memory) -> Double {
         let recency: Double
         if let lastUsedAt = memory.lastUsedAt {
-            let elapsedSeconds = Date().timeIntervalSince(lastUsedAt)
+            let elapsedSeconds = now().timeIntervalSince(lastUsedAt)
             let elapsedDays = elapsedSeconds / 86_400.0
             recency = max(0.0, 1.0 - elapsedDays / 30.0)
         } else {
@@ -260,7 +351,7 @@ final class MemoryStore: ObservableObject {
     }
 
     private func pruneMediumTerm() {
-        let cutoff = Date().addingTimeInterval(-mediumTermLifetime)
+        let cutoff = now().addingTimeInterval(-mediumTermLifetime)
         let before = mediumTermMemories.count
         mediumTermMemories.removeAll { ($0.lastUsedAt ?? $0.createdAt) < cutoff }
         if mediumTermMemories.count != before {
