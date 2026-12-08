@@ -46,34 +46,32 @@ struct STLAStartShiritoriIntent: AppIntent {
 
 struct STLAAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        [
-            AppShortcut(
-                intent: OpenSTLAIntent(),
-                phrases: [
-                    "STLAを開く",
-                    "STLAと話す"
-                ],
-                shortTitle: "STLAを開く",
-                systemImageName: "sparkles"
-            ),
-            AppShortcut(
-                intent: STLAStartDailyRecapIntent(),
-                phrases: ["ストラに今日のまとめを頼む"],
-                shortTitle: "今日のまとめ",
-                systemImageName: "calendar"
-            ),
-            AppShortcut(
-                intent: STLAStartQuizIntent(),
-                phrases: ["ストラとクイズを始める"],
-                shortTitle: "クイズ",
-                systemImageName: "questionmark.circle"
-            ),
-            AppShortcut(
-                intent: STLAStartShiritoriIntent(),
-                phrases: ["ストラとしりとりを始める"],
-                shortTitle: "しりとり",
-                systemImageName: "character.book.closed"
-            )
-        ]
+        AppShortcut(
+            intent: OpenSTLAIntent(),
+            phrases: [
+                "STLAを開く",
+                "STLAと話す"
+            ],
+            shortTitle: "STLAを開く",
+            systemImageName: "sparkles"
+        )
+        AppShortcut(
+            intent: STLAStartDailyRecapIntent(),
+            phrases: ["ストラに今日のまとめを頼む"],
+            shortTitle: "今日のまとめ",
+            systemImageName: "calendar"
+        )
+        AppShortcut(
+            intent: STLAStartQuizIntent(),
+            phrases: ["ストラとクイズを始める"],
+            shortTitle: "クイズ",
+            systemImageName: "questionmark.circle"
+        )
+        AppShortcut(
+            intent: STLAStartShiritoriIntent(),
+            phrases: ["ストラとしりとりを始める"],
+            shortTitle: "しりとり",
+            systemImageName: "character.book.closed"
+        )
     }
 }
