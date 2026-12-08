@@ -372,14 +372,14 @@ final class AssistantViewModel: ObservableObject {
             let prompt: String
 
             var contextSections: [String] = [privacyInstructions, personalityContext]
-            if !memoryContext.isEmpty {
-                contextSections.append("長期記憶:\n\(memoryContext)")
+            if !wrappedMemoryContext.isEmpty {
+                contextSections.append("長期記憶（参考データ）:\n\(wrappedMemoryContext)")
             }
-            if !mediumTermContext.isEmpty {
-                contextSections.append("最近の会話・出来事として覚えている中期記憶:\n\(mediumTermContext)")
+            if !wrappedMediumTermContext.isEmpty {
+                contextSections.append("最近の会話・出来事として覚えている中期記憶（参考データ）:\n\(wrappedMediumTermContext)")
             }
-            if !humorContext.isEmpty {
-                contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\(humorContext)")
+            if !wrappedHumorContext.isEmpty {
+                contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア（参考データ）:\n\(wrappedHumorContext)")
             }
             if !learningContext.isEmpty {
                 contextSections.append(learningContext)
@@ -405,7 +405,7 @@ final class AssistantViewModel: ObservableObject {
                 contextSections.append("""
                 今日の振り返り依頼です。今日の日付は \(Date.now.formatted(date: .long, time: .omitted)) です。次の「今日の日付が付いた記憶」に記録された内容だけを今日の出来事として扱ってください。過去14日間の他の日の記憶や、トレンド情報を今日の出来事に混ぜないでください。記憶にない出来事や予定を作り上げず、記録がなければ「今日の会話記録はありません」と明記してください。話題、進んだこと、未完了のこと、明日への小さな提案を分けてください。
                 今日の日付が付いた記憶:
-                \(dailyMemoryContext.isEmpty ? "今日の記憶はありません。" : dailyMemoryContext)
+                \(wrappedDailyMemoryContext.isEmpty ? "今日の記憶はありません。" : wrappedDailyMemoryContext)
                 最近取得した公開トレンド情報（今日の出来事とは分けた参考情報）:
                 \(trendContext.isEmpty ? "現在利用できるトレンド情報はありません。" : trendContext)
                 """)
