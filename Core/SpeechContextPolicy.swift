@@ -58,13 +58,6 @@ enum SpeechContextPolicy {
             guard isLocationFresh(timestamp: locationTimestamp, now: now) else {
                 return .locationUnavailable
             }
-            if shouldSuppressForMovement(
-                speed: speed,
-                locationTimestamp: locationTimestamp,
-                now: now
-            ) {
-                return .moving
-            }
             if shouldSuppressProactivePromptDuringOfflineFastTravel(
                 speed: speed,
                 locationTimestamp: locationTimestamp,
@@ -72,6 +65,13 @@ enum SpeechContextPolicy {
                 now: now
             ) {
                 return .offlineFastTravel
+            }
+            if shouldSuppressForMovement(
+                speed: speed,
+                locationTimestamp: locationTimestamp,
+                now: now
+            ) {
+                return .moving
             }
         }
         return .allow
