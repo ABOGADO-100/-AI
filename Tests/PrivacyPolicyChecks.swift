@@ -78,6 +78,99 @@ struct PrivacyPolicyChecks {
         )
         precondition(unsummarized.contains("根拠となる説明です。"), "Raw result fallback was not preserved")
 
+        // Deterministic speech-context policy checks.
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let mondayMorning = utcCalendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 7, hour: 8, minute: 30
+        ))!
+        let mondayEnd = utcCalendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 7, hour: 16, minute: 0
+        ))!
+        let sundayMorning = utcCalendar.date(from: DateComponents(
+            year: 2026, month: 12, day: 6, hour: 10, minute: 0
+        ))!
+        precondition(
+            SpeechContextPolicy.isWithinSchoolQuietHours(
+                now: mondayMorning, calendar: utcCalendar, enabled: true,
+                startMinutes: 8 * 60 + 30, endMinutes: 16 * 60
+            ),
+            "School quiet hours did not include the start boundary"
+        )
+        precondition(
+            !SpeechContextPolicy.isWithinSchoolQuietHours(
+                now: mondayEnd, calendar: utcCalendar, enabled: true,
+                startMinutes: 8 * 60 + 30, endMinutes: 16 * 60
+            ),
+            "School quiet hours included the end boundary"
+        )
+        precondition(
+            !SpeechContextPolicy.isWithinSchoolQuietHours(
+                now: sundayMorning, calendar: utcCalendar, enabled: true,
+                startMinutes: 8 * 60 + 30, endMinutes: 16 * 60
+            ),
+            "School quiet hours were applied on Sunday"
+        )
+        let nowForSpeech = Date(timeIntervalSince1970: 1_800_000_000)
+        let freshLocationTime = nowForSpeech.addingTimeInterval(-30)
+        let staleLocationTime = nowForSpeech.addingTimeInterval(-180)
+        precondition(
+            SpeechContextPolicy.isLocationFresh(timestamp: freshLocationTime, now: nowForSpeech),
+            "Fresh location was rejected"
+        )
+        precondition(
+            !SpeechContextPolicy.isLocationFresh(timestamp: staleLocationTime, now: nowForSpeech),
+            "Stale location was treated as current"
+        )
+        precondition(
+            SpeechContextPolicy.shouldSuppressForMovement(
+                speed: 2.0, locationTimestamp: freshLocationTime, now: nowForSpeech
+            ),
+            "Movement threshold did not suppress speech"
+        )
+        precondition(
+            !SpeechContextPolicy.shouldSuppressForMovement(
+                speed: 2.0, locationTimestamp: staleLocationTime, now: nowForSpeech
+            ),
+            "Stale speed data continued suppressing speech"
+        )
+        precondition(
+            !SpeechContextPolicy.canSpeakProactively(
+                appIsForeground: true, isListening: false, voiceEnabled: true,
+                schoolQuietHours: false, manualQuietMode: false,
+                locationAwarenessEnabled: true, speed: nil,
+                locationTimestamp: nil, now: nowForSpeech
+            ),
+            "Proactive speech was allowed without a fresh location"
+        )
+        precondition(
+            SpeechContextPolicy.canSpeakProactively(
+                appIsForeground: true, isListening: false, voiceEnabled: true,
+                schoolQuietHours: false, manualQuietMode: false,
+                locationAwarenessEnabled: false, speed: nil,
+                locationTimestamp: nil, now: nowForSpeech
+            ),
+            "Proactive speech was blocked when location awareness was disabled"
+        )
+        precondition(
+            !SpeechContextPolicy.canSpeakProactively(
+                appIsForeground: false, isListening: false, voiceEnabled: true,
+                schoolQuietHours: false, manualQuietMode: false,
+                locationAwarenessEnabled: false, speed: nil,
+                locationTimestamp: nil, now: nowForSpeech
+            ),
+            "Proactive speech was allowed while app was in background"
+        )
+        precondition(
+            !SpeechContextPolicy.canSpeakProactively(
+                appIsForeground: true, isListening: true, voiceEnabled: true,
+                schoolQuietHours: false, manualQuietMode: false,
+                locationAwarenessEnabled: false, speed: nil,
+                locationTimestamp: nil, now: nowForSpeech
+            ),
+            "Proactive speech interrupted active microphone input"
+        )
+
         // Isolated memory-store tests: no real user memory files are touched.
         let testDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("STLA-Memory-Tests-\(UUID().uuidString)", isDirectory: true)
@@ -144,6 +237,6 @@ struct PrivacyPolicyChecks {
         persisted.clearAll()
         precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
 
-        print("Privacy, search, and memory regression checks passed: \(cases.count + 27) assertions")
+        print("Privacy, search, memory, and speech-context checks passed: \(cases.count + 38) assertions")
     }
 }
