@@ -158,9 +158,10 @@ final class SpeechInputManager: NSObject, ObservableObject {
         // for recognition so short or mixed speech is treated conservatively.
         let stoppedCollector = speakerWindowCollector
         stoppedCollector?.seal()
-        pendingSpeakerAnalysisCollector = stoppedCollector
+        let pendingWindows = stoppedCollector?.pendingWindowCount ?? 0
+        pendingSpeakerAnalysisCollector = pendingWindows > 0 ? stoppedCollector : nil
         speakerWindowCollector = nil
-        isFinalizingSpeakerAnalysis = (stoppedCollector?.pendingWindowCount ?? 0) > 0
+        isFinalizingSpeakerAnalysis = pendingWindows > 0
 
         // Keep the handler and session identifier until queued complete windows
         // have finished their local classification.
@@ -174,13 +175,16 @@ final class SpeechInputManager: NSObject, ObservableObject {
             isFinalizingSpeakerAnalysis = false
             return
         }
+        let sessionID = speakerSessionID
 
         let deadline = Date().addingTimeInterval(3)
-        while collector.pendingWindowCount > 0 && Date() < deadline {
+        while collector.pendingWindowCount > 0 && Date() < deadline && !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
 
-        if collector.pendingWindowCount > 0 {
+        guard speakerSessionID == sessionID else { return }
+
+        if collector.pendingWindowCount > 0 || Task.isCancelled {
             sessionSpeakerRecognition = .ambiguous
             speakerRecognitionStatus = "話者確認が完了しなかったため、第三者として扱います。"
         } else {
