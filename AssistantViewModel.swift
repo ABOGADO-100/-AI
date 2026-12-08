@@ -45,16 +45,11 @@ final class AssistantViewModel: ObservableObject {
         companionPreferences.recordFeedback(isPositive: isPositive)
 
         if administratorAuthenticator.isAuthenticated && companionPreferences.selfLearningEnabled,
-           let response = messages.last,
-           let userMessage = messages.last(where: { message in
-               if case .user = message.role { return true }
-               return false
-           }) {
+           let response = messages.last {
             adaptiveLearningStore.recordFeedback(
                 isHelpful: isPositive,
                 responseLength: response.text.count
             )
-            _ = userMessage.text.count
         }
 
         latestResponseFeedback = isPositive ? "評価を記録し、次回以降の回答調整に反映します" : "評価を記録しました。改善傾向の参考にします"
@@ -74,8 +69,11 @@ final class AssistantViewModel: ObservableObject {
     private var childObservations = Set<AnyCancellable>()
 
     init(engine: LocalAIEngine? = nil, onlineSearchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider()) {
+        let deepLearningEnabled = UserDefaults.standard.object(
+            forKey: "stla.onDeviceDeepLearningEnabled"
+        ) as? Bool ?? true
         self.engine = engine ?? AIEngineFactory.makeDefaultEngine(
-            useOnDeviceDeepLearning: companionPreferences.onDeviceDeepLearningEnabled
+            useOnDeviceDeepLearning: deepLearningEnabled
         )
         self.onlineSearchProvider = onlineSearchProvider
         let childPublishers = [
