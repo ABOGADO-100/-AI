@@ -571,6 +571,84 @@ struct PrivacyPolicyChecks {
             "Clearing adaptive learning did not reset feedback aggregates"
         )
 
+        // Personality identity is stable; style adjustments require administrator approval.
+        let personalityDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("STLA-Personality-Tests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: personalityDirectory) }
+        let personalityStore = PersonalityProfileStore(storageDirectory: personalityDirectory)
+        let baselineGuestContext = personalityStore.promptContext(isAdministrator: false)
+        precondition(
+            baselineGuestContext.contains("名前は「ストラ」")
+                && baselineGuestContext.contains("安全、認証、プライバシー"),
+            "Stable personality identity and principles were missing"
+        )
+
+        var proposedTraits = PersonalityProfileStore.Traits.baseline
+        proposedTraits.humor = 0.10
+        proposedTraits.detailLevel = 1.40
+        precondition(
+            personalityStore.proposeAdjustment(
+                reason: "説明の詳しさを増やし、ユーモアを控える",
+                proposedTraits: proposedTraits,
+                isAdministratorAuthenticated: false
+            ) == nil,
+            "Unauthenticated user created a personality adjustment proposal"
+        )
+        guard let personalityProposalID = personalityStore.proposeAdjustment(
+            reason: "説明の詳しさを増やし、ユーモアを控える",
+            proposedTraits: proposedTraits,
+            isAdministratorAuthenticated: true
+        ) else {
+            preconditionFailure("Administrator could not create a personality proposal")
+        }
+        precondition(
+            personalityStore.traits == PersonalityProfileStore.Traits.baseline,
+            "A pending proposal changed the active personality before approval"
+        )
+        precondition(
+            personalityStore.approveProposal(
+                id: personalityProposalID,
+                isAdministratorAuthenticated: false
+            ) == false,
+            "Unauthenticated user approved a personality adjustment"
+        )
+        let guestContextDuringProposal = personalityStore.promptContext(isAdministrator: false)
+        precondition(
+            guestContextDuringProposal.contains("会話に合う軽いユーモアを使う")
+                && !guestContextDuringProposal.contains("説明の詳しさを増やし"),
+            "Guest context exposed administrator-specific personality changes"
+        )
+        precondition(
+            personalityStore.approveProposal(
+                id: personalityProposalID,
+                isAdministratorAuthenticated: true
+            ),
+            "Administrator-approved personality adjustment was not applied"
+        )
+        precondition(
+            abs(personalityStore.traits.humor - 0.10) < 0.0001
+                && abs(personalityStore.traits.detailLevel - 1.0) < 0.0001,
+            "Personality traits were not safely bounded"
+        )
+        precondition(
+            personalityStore.approvedAdjustmentCount == 1,
+            "Approved personality adjustment was not counted"
+        )
+        let reloadedPersonalityStore = PersonalityProfileStore(storageDirectory: personalityDirectory)
+        precondition(
+            abs(reloadedPersonalityStore.traits.humor - 0.10) < 0.0001
+                && reloadedPersonalityStore.approvedAdjustmentCount == 1,
+            "Personality profile did not persist across reload"
+        )
+        precondition(
+            reloadedPersonalityStore.restoreDefaults(isAdministratorAuthenticated: false) == false,
+            "Unauthenticated user restored the personality profile"
+        )
+        precondition(
+            reloadedPersonalityStore.restoreDefaults(isAdministratorAuthenticated: true),
+            "Administrator could not restore the personality baseline"
+        )
+
         let blockedLearningPath = FileManager.default.temporaryDirectory
             .appendingPathComponent("STLA-Blocked-Learning-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: blockedLearningPath) }
