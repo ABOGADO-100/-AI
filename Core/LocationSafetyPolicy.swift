@@ -1,5 +1,11 @@
 import Foundation
 
+enum LocationSamplingMode: Equatable {
+    case standard
+    case batterySaver
+    case emergency
+}
+
 /// Coordinates are kept in memory only. This value is never written to a file.
 struct LocationSharePayload: Equatable {
     let latitude: Double
@@ -61,6 +67,25 @@ enum LocationSafetyPolicy {
     static let maximumFreshLocationAge: TimeInterval = 120
     static let allowedFutureClockSkew: TimeInterval = 30
     static let fastTravelThresholdMetersPerSecond = 8.0
+    static let lowPowerBatteryThreshold = 0.20
+
+    /// Battery conservation applies only to ordinary foreground use.
+    /// Opening the emergency screen always restores the most accurate mode.
+    static func locationSamplingMode(
+        batteryLevel: Double?,
+        isCharging: Bool,
+        emergencyMode: Bool
+    ) -> LocationSamplingMode {
+        guard !emergencyMode else { return .emergency }
+        guard !isCharging,
+              let batteryLevel,
+              batteryLevel.isFinite,
+              (0.0...1.0).contains(batteryLevel),
+              batteryLevel <= lowPowerBatteryThreshold else {
+            return .standard
+        }
+        return .batterySaver
+    }
 
     static func acceptsFix(
         latitude: Double,
