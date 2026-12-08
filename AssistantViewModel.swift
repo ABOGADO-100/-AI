@@ -66,6 +66,7 @@ final class AssistantViewModel: ObservableObject {
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
     let adaptiveLearningStore = AdaptiveLearningStore()
+    let personalityProfileStore = PersonalityProfileStore()
     let administratorAuthenticator = AdministratorAuthenticator()
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
@@ -91,6 +92,7 @@ final class AssistantViewModel: ObservableObject {
             connectivityMonitor.objectWillChange,
             memoryStore.objectWillChange,
             adaptiveLearningStore.objectWillChange,
+            personalityProfileStore.objectWillChange,
             administratorAuthenticator.objectWillChange
         ]
         for publisher in childPublishers {
@@ -354,9 +356,10 @@ final class AssistantViewModel: ObservableObject {
                 isAdministrator: isAdministrator,
                 knownPerson: knownPerson
             )
+            let personalityContext = personalityProfileStore.promptContext(isAdministrator: isAdministrator)
             let prompt: String
 
-            var contextSections: [String] = [privacyInstructions]
+            var contextSections: [String] = [privacyInstructions, personalityContext]
             if !memoryContext.isEmpty {
                 contextSections.append("長期記憶:\n\(memoryContext)")
             }
@@ -415,6 +418,9 @@ final class AssistantViewModel: ObservableObject {
                 改善が必要な評価: \(companionPreferences.negativeFeedbackCount)
                 直近応答時間: \(companionPreferences.lastResponseDurationMilliseconds) ms
                 音声環境: \(voiceManager.speechEnvironmentDescription)
+                人格プロファイル:
+                \(personalityProfileStore.administratorSummary())
+                改善案は提案として提示し、人格設定・安全規則・権限を自動変更しないでください。
                 """)
             }
 
