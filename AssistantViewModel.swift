@@ -69,6 +69,16 @@ final class AssistantViewModel: ObservableObject {
                 .sink { [weak self] in self?.objectWillChange.send() }
                 .store(in: &childObservations)
         }
+        administratorAuthenticator.$isAuthenticated
+            .removeDuplicates()
+            .dropFirst()
+            .filter { !$0 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.engine.resetConversation(for: .administrator)
+            }
+            .store(in: &childObservations)
+
         companionPreferences.activeMiniGame = nil
         actionRegistry.register(OpenSettingsAction())
         actionRegistry.register(ProtectedExampleAction())
@@ -153,6 +163,8 @@ final class AssistantViewModel: ObservableObject {
         Task {
             let responseStartedAt = Date()
             let isAdministrator = administratorAuthenticator.isAuthenticated
+            let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
+            let conversationScope: AIConversationScope = isAdministrator ? .administrator : .guest
             let knownPerson: KnownPersonSummary?
             if !isAdministrator, case let .knownPerson(person)? = recognizedSpeaker {
                 knownPerson = person
@@ -222,7 +234,28 @@ final class AssistantViewModel: ObservableObject {
                 prompt = contextSections.joined(separator: "\n\n") + "\n\n今回のユーザー入力:\n" + input
             }
 
-            let generatedResponse = await engine.generateResponse(for: prompt)
+            let generatedResponse = await engine.generateResponse(for: prompt, scope: conversationScope)
+
+            let administratorSessionIsValid: Bool
+            if isAdministrator, let administratorSessionAtStart {
+                administratorSessionIsValid = administratorAuthenticator.isAuthenticated
+                    && administratorAuthenticator.authenticatedAt == administratorSessionAtStart
+            } else {
+                administratorSessionIsValid = !isAdministrator
+            }
+
+            guard administratorSessionIsValid else {
+                messages.append(
+                    AssistantMessage(
+                        role: .system,
+                        text: "管理者セッションが終了したため、保護された応答は表示せず破棄しました。"
+                    )
+                )
+                isProcessing = false
+                avatarState = .idle
+                return
+            }
+
             companionPreferences.recordAssistantResponse(duration: Date().timeIntervalSince(responseStartedAt))
             let response = isAdministrator
                 ? generatedResponse
@@ -233,12 +266,16 @@ final class AssistantViewModel: ObservableObject {
             avatarMood = isSeriousInput(input) ? .concerned : (companionPreferences.freenemyModeEnabled ? .playful : .calm)
             voiceManager.speak(response)
 
-            isProcessing = false
-            if isAdministrator {
+            if isAdministrator, let administratorSessionAtStart {
                 storeMemoryIfRequested(input)
                 storeMediumTermConversation(input: input, response: response)
-                await judgeAndStoreLongTermMemory(input: input, response: response)
+                await judgeAndStoreLongTermMemory(
+                    input: input,
+                    response: response,
+                    administratorSessionAtStart: administratorSessionAtStart
+                )
             }
+            isProcessing = false
             avatarState = .idle
         }
     }
@@ -455,6 +492,8 @@ final class AssistantViewModel: ObservableObject {
         companionPreferences.recordProactivePrompt()
 
         let isAdministrator = administratorAuthenticator.isAuthenticated
+        let administratorSessionAtStart = administratorAuthenticator.authenticatedAt
+        let conversationScope: AIConversationScope = isAdministrator ? .administrator : .guest
         let recentContext = isAdministrator ? memoryStore.mediumTermContext() : ""
         let humorContext = isAdministrator ? memoryStore.humorContext() : ""
         let prompt = """
@@ -471,12 +510,21 @@ final class AssistantViewModel: ObservableObject {
 
         Task { [weak self] in
             guard let self else { return }
-            let generated = await engine.generateResponse(for: prompt)
+            let generated = await engine.generateResponse(for: prompt, scope: conversationScope)
             defer { isGeneratingProactivePrompt = false }
+
+            let administratorSessionIsValid: Bool
+            if isAdministrator, let administratorSessionAtStart {
+                administratorSessionIsValid = administratorAuthenticator.isAuthenticated
+                    && administratorAuthenticator.authenticatedAt == administratorSessionAtStart
+            } else {
+                administratorSessionIsValid = !isAdministrator
+            }
 
             guard isAppInForeground,
                   companionPreferences.proactiveConversationEnabled,
-                  !voiceManager.shouldSuppressAllProactivePrompts else { return }
+                  !voiceManager.shouldSuppressAllProactivePrompts,
+                  administratorSessionIsValid else { return }
 
             let response = generated.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !response.isEmpty else { return }
@@ -665,7 +713,14 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
-    private func judgeAndStoreLongTermMemory(input: String, response: String) async {
+    private func judgeAndStoreLongTermMemory(
+        input: String,
+        response: String,
+        administratorSessionAtStart: Date
+    ) async {
+        guard administratorAuthenticator.isAuthenticated,
+              administratorAuthenticator.authenticatedAt == administratorSessionAtStart else { return }
+
         let candidatePrompt = """
         \(STLASecurityPolicy.administratorMemoryBoundary)
 
@@ -685,9 +740,11 @@ final class AssistantViewModel: ObservableObject {
         \(response)
         """
 
-        let decision = await engine.generateResponse(for: candidatePrompt)
-        let normalized = decision.trimmingCharacters(in: .whitespacesAndNewlines)
+        let decision = await engine.generateResponse(for: candidatePrompt, scope: .administrator)
+        guard administratorAuthenticator.isAuthenticated,
+              administratorAuthenticator.authenticatedAt == administratorSessionAtStart else { return }
 
+        let normalized = decision.trimmingCharacters(in: .whitespacesAndNewlines)
         guard normalized.hasPrefix("MEMORY:") else { return }
 
         let memory = normalized
