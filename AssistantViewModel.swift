@@ -923,7 +923,8 @@ final class AssistantViewModel: ObservableObject {
         response: String,
         administratorSessionAtStart: Date
     ) async {
-        guard administratorAuthenticator.isAuthenticated,
+        guard !Task.isCancelled,
+              administratorAuthenticator.isAuthenticated,
               administratorAuthenticator.authenticatedAt == administratorSessionAtStart else { return }
 
         let candidatePrompt = """
