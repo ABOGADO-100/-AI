@@ -561,6 +561,11 @@ private struct AdministratorView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
 
+                Text("声の照合は録音音声や似た声を完全に見分けられる保証はありません。重要な情報を守るため、iPhone本体の画面ロックも有効にしてください。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
                 if !assistant.administratorAuthenticator.isAuthenticated {
                     if !assistant.administratorAuthenticator.voiceIdentityManager.isEnrolled {
                         VStack(spacing: 10) {
