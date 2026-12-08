@@ -24,6 +24,7 @@ struct PrivacyPolicyChecks {
         let cases: [(name: String, value: String, expected: Bool)] = [
             ("normal Japanese text", "岩手県でITを使った地域活性化を考えています。", true),
             ("email address", "連絡先はexample.person@example.comです。", false),
+            ("email address before ASCII punctuation", "メールはsupport@example.com.です", false),
             ("Japanese phone number", "電話番号は090-1234-5678です。", false),
             ("payment card number", "4111 1111 1111 1111", false),
             ("bearer token", "Bearer abcdefghijklmnopqrstuvwxyz1234", false),
