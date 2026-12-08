@@ -2,6 +2,7 @@ import AVFoundation
 import CoreLocation
 import Foundation
 import Combine
+import UIKit
 
 @MainActor
 final class VoiceManager: ObservableObject {
@@ -13,6 +14,14 @@ final class VoiceManager: ObservableObject {
 
     var locationStatusDescription: String {
         environmentMonitor.statusDescription
+    }
+
+    var locationSamplingDescription: String {
+        environmentMonitor.samplingDescription
+    }
+
+    func setEmergencyLocationMode(_ enabled: Bool) {
+        environmentMonitor.setEmergencyLocationMode(enabled)
     }
 
     var speechEnvironmentDescription: String {
@@ -161,6 +170,11 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
     private var isEnabled = false
     private var isForegroundActive = false
     private var isUpdatingLocation = false
+    private var isEmergencyLocationMode = false
+    private var batteryMonitoringWasEnabled = false
+    private var managesBatteryMonitoring = false
+    private var batteryObservers: [NSObjectProtocol] = []
+    private(set) var samplingMode: LocationSamplingMode = .standard
     var onLocationUpdate: (() -> Void)?
     private(set) var latestSpeed: CLLocationSpeed?
     private(set) var latestLocationTimestamp: Date?
@@ -173,6 +187,17 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
             locationTimestamp: latestLocationTimestamp,
             now: .now
         )
+    }
+
+    var samplingDescription: String {
+        switch samplingMode {
+        case .standard:
+            return "通常の位置情報精度で更新しています。"
+        case .batterySaver:
+            return "バッテリー残量が少ないため、通常時の位置情報更新を控えめにしています。緊急画面では高精度に切り替わります。"
+        case .emergency:
+            return "緊急画面の表示中は位置情報を高精度で更新しています。"
+        }
     }
 
     var statusDescription: String {
@@ -201,8 +226,25 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         locationManager.delegate = self
         locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         locationManager.distanceFilter = 10
-        locationManager.pausesLocationUpdatesAutomatically = false
+        // Let iOS pause GPS work when stationary; foreground-only collection remains enforced.
+        locationManager.pausesLocationUpdatesAutomatically = true
         locationManager.allowsBackgroundLocationUpdates = false
+
+        let batteryNotifications = [
+            UIDevice.batteryLevelDidChangeNotification,
+            UIDevice.batteryStateDidChangeNotification
+        ]
+        batteryObservers = batteryNotifications.map { notification in
+            NotificationCenter.default.addObserver(
+                forName: notification,
+                object: UIDevice.current,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.applyLocationSamplingConfiguration()
+                }
+            }
+        }
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -228,7 +270,63 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         reconcileTracking()
     }
 
+    func setEmergencyLocationMode(_ enabled: Bool) {
+        guard isEmergencyLocationMode != enabled else { return }
+        isEmergencyLocationMode = enabled
+        applyLocationSamplingConfiguration()
+
+        if enabled && isEnabled && isForegroundActive
+            && (authorizationStatus == .authorizedAlways || authorizationStatus == .authorizedWhenInUse) {
+            locationManager.requestLocation()
+        }
+    }
+
+    private func setBatteryMonitoringEnabled(_ enabled: Bool) {
+        if enabled {
+            guard !managesBatteryMonitoring else { return }
+            batteryMonitoringWasEnabled = UIDevice.current.isBatteryMonitoringEnabled
+            if !batteryMonitoringWasEnabled {
+                UIDevice.current.isBatteryMonitoringEnabled = true
+            }
+            managesBatteryMonitoring = true
+        } else {
+            guard managesBatteryMonitoring else { return }
+            if !batteryMonitoringWasEnabled {
+                UIDevice.current.isBatteryMonitoringEnabled = false
+            }
+            managesBatteryMonitoring = false
+        }
+    }
+
+    private func applyLocationSamplingConfiguration() {
+        guard isEnabled && isForegroundActive else { return }
+        let device = UIDevice.current
+        let level = device.batteryLevel
+        let batteryLevel = level >= 0 ? Double(level) : nil
+        let isCharging = device.batteryState == .charging || device.batteryState == .full
+        let nextMode = LocationSafetyPolicy.locationSamplingMode(
+            batteryLevel: batteryLevel,
+            isCharging: isCharging,
+            emergencyMode: isEmergencyLocationMode
+        )
+        guard nextMode != samplingMode else { return }
+        samplingMode = nextMode
+
+        switch nextMode {
+        case .standard:
+            locationManager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            locationManager.distanceFilter = 10
+        case .batterySaver:
+            locationManager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            locationManager.distanceFilter = 100
+        case .emergency:
+            locationManager.desiredAccuracy = kCLLocationAccuracyBest
+            locationManager.distanceFilter = kCLDistanceFilterNone
+        }
+    }
+
     private func reconcileTracking() {
+        setBatteryMonitoringEnabled(isEnabled && isForegroundActive)
         guard isEnabled && isForegroundActive else {
             stopLocationUpdates()
             latestSpeed = nil
@@ -240,6 +338,7 @@ private final class SpeechEnvironmentMonitor: NSObject, CLLocationManagerDelegat
         authorizationStatus = locationManager.authorizationStatus
         switch authorizationStatus {
         case .authorizedAlways, .authorizedWhenInUse:
+            applyLocationSamplingConfiguration()
             if !isUpdatingLocation {
                 locationManager.startUpdatingLocation()
                 isUpdatingLocation = true
