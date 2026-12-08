@@ -72,8 +72,12 @@ final class AdaptiveLearningStore: ObservableObject {
         mutating func train(features: [Double], label: Double) {
             guard features.count == Self.inputCount,
                   inputWeights.count == Self.inputCount,
+                  inputWeights.allSatisfy({ $0.count == Self.hiddenCount && $0.allSatisfy { $0.isFinite } }),
                   hiddenBias.count == Self.hiddenCount,
-                  outputWeights.count == Self.hiddenCount else { return }
+                  hiddenBias.allSatisfy({ $0.isFinite }),
+                  outputWeights.count == Self.hiddenCount,
+                  outputWeights.allSatisfy({ $0.isFinite }),
+                  outputBias.isFinite else { return }
 
             let (hidden, prediction) = forward(features)
             let outputError = prediction - min(max(label, 0), 1)
@@ -99,8 +103,12 @@ final class AdaptiveLearningStore: ObservableObject {
         func predict(features: [Double]) -> Double {
             guard features.count == Self.inputCount,
                   inputWeights.count == Self.inputCount,
+                  inputWeights.allSatisfy({ $0.count == Self.hiddenCount && $0.allSatisfy { $0.isFinite } }),
                   hiddenBias.count == Self.hiddenCount,
-                  outputWeights.count == Self.hiddenCount else { return 0.5 }
+                  hiddenBias.allSatisfy({ $0.isFinite }),
+                  outputWeights.count == Self.hiddenCount,
+                  outputWeights.allSatisfy({ $0.isFinite }),
+                  outputBias.isFinite else { return 0.5 }
             return forward(features).1
         }
 
@@ -127,6 +135,28 @@ final class AdaptiveLearningStore: ObservableObject {
         var helpfulResponseCharacters = 0
         var unhelpfulResponseCharacters = 0
         var preferenceNetwork = PreferenceNetwork()
+
+        private enum CodingKeys: String, CodingKey {
+            case rules
+            case helpfulFeedbackCount
+            case unhelpfulFeedbackCount
+            case helpfulResponseCharacters
+            case unhelpfulResponseCharacters
+            case preferenceNetwork
+        }
+
+        init() { }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            rules = try container.decodeIfPresent([Rule].self, forKey: .rules) ?? []
+            helpfulFeedbackCount = try container.decodeIfPresent(Int.self, forKey: .helpfulFeedbackCount) ?? 0
+            unhelpfulFeedbackCount = try container.decodeIfPresent(Int.self, forKey: .unhelpfulFeedbackCount) ?? 0
+            helpfulResponseCharacters = try container.decodeIfPresent(Int.self, forKey: .helpfulResponseCharacters) ?? 0
+            unhelpfulResponseCharacters = try container.decodeIfPresent(Int.self, forKey: .unhelpfulResponseCharacters) ?? 0
+            preferenceNetwork = try container.decodeIfPresent(PreferenceNetwork.self, forKey: .preferenceNetwork)
+                ?? PreferenceNetwork()
+        }
     }
 
     @Published private(set) var rules: [Rule] = []
@@ -175,7 +205,7 @@ final class AdaptiveLearningStore: ObservableObject {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty,
               value.count <= 300,
-              STLASecurityPolicy.canStoreLongTermMemory(value) else {
+              STLASecurityPolicy.canStoreLearningRule(value) else {
             return false
         }
 
@@ -332,7 +362,7 @@ final class AdaptiveLearningStore: ObservableObject {
                 .filter {
                     !$0.text.isEmpty
                     && $0.text.count <= 300
-                    && STLASecurityPolicy.canStoreLongTermMemory($0.text)
+                    && STLASecurityPolicy.canStoreLearningRule($0.text)
                 }
                 .sorted { $0.createdAt > $1.createdAt }
             persistenceState = decoded
