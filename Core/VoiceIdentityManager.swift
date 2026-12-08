@@ -1,6 +1,7 @@
 import AVFoundation
 import Combine
 import Foundation
+import LocalAuthentication
 import Security
 
 enum KnownPersonRelationship: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -50,6 +51,7 @@ final class VoiceIdentityManager: ObservableObject {
         case recordingFailed
         case profileNotEnrolled
         case keychainFailed
+        case devicePasscodeRequired
         case voiceMismatch
         case invalidName
         case consentRequired
@@ -65,7 +67,9 @@ final class VoiceIdentityManager: ObservableObject {
             case .profileNotEnrolled:
                 return "管理者の声がまだ登録されていません。"
             case .keychainFailed:
-                return "管理者の声の安全な保存領域へアクセスできませんでした。"
+                return "声の特徴を端末内の安全な保存領域へ保存・削除できませんでした。"
+            case .devicePasscodeRequired:
+                return "声の特徴を保護するため、iPhoneのパスコードまたはFace ID/Touch IDを設定してください。"
             case .voiceMismatch:
                 return "登録された声と十分に一致しませんでした。"
             case .invalidName:
@@ -305,14 +309,31 @@ final class VoiceIdentityManager: ObservableObject {
         return best.recognition
     }
 
-    func removeEnrollment() {
-        let query: [String: Any] = [
+    /// Removes all locally stored voice profiles. Keychain failures are surfaced
+    /// instead of reporting a deletion that may not have completed.
+    func removeAllVoiceProfiles() throws {
+        let knownPeopleQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: knownPeopleKeychainAccount
+        ]
+        let knownPeopleStatus = SecItemDelete(knownPeopleQuery as CFDictionary)
+        guard knownPeopleStatus == errSecSuccess || knownPeopleStatus == errSecItemNotFound else {
+            throw VoiceIdentityError.keychainFailed
+        }
+
+        let administratorQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainAccount
         ]
-        SecItemDelete(query as CFDictionary)
+        let administratorStatus = SecItemDelete(administratorQuery as CFDictionary)
+        guard administratorStatus == errSecSuccess || administratorStatus == errSecItemNotFound else {
+            throw VoiceIdentityError.keychainFailed
+        }
+
         isEnrolled = false
+        knownPeople = []
     }
 
     private func saveKnownPersonProfiles(
@@ -332,16 +353,29 @@ final class VoiceIdentityManager: ObservableObject {
             return
         }
 
+        // A passcode-backed, device-only item prevents biometric features from
+        // being migrated to another device or read while the device is locked.
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            throw VoiceIdentityError.devicePasscodeRequired
+        }
+
         let data = try JSONEncoder().encode(profiles)
-        let attributes: [String: Any] = [kSecValueData as String: data]
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
+        ]
         let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
 
         if updateStatus == errSecItemNotFound {
             var saveQuery = query
-            saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            saveQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly
             saveQuery[kSecValueData as String] = data
             let addStatus = SecItemAdd(saveQuery as CFDictionary, nil)
             guard addStatus == errSecSuccess else {
+                if addStatus == errSecPasscodeNotSet {
+                    throw VoiceIdentityError.devicePasscodeRequired
+                }
                 throw VoiceIdentityError.keychainFailed
             }
         } else if updateStatus != errSecSuccess {
@@ -616,7 +650,6 @@ final class VoiceIdentityManager: ObservableObject {
             kSecValueData as String: data
         ]
 
-        SecItemDelete(query as CFDictionary)
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw VoiceIdentityError.keychainFailed
