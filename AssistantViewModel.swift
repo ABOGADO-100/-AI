@@ -43,23 +43,40 @@ final class AssistantViewModel: ObservableObject {
     func rateLatestResponse(isPositive: Bool) {
         guard canRateLatestResponse else { return }
         companionPreferences.recordFeedback(isPositive: isPositive)
-        latestResponseFeedback = isPositive ? "フィードバックを記録しました" : "改善が必要という評価を記録しました"
+
+        if administratorAuthenticator.isAuthenticated && companionPreferences.selfLearningEnabled,
+           let response = messages.last,
+           let userMessage = messages.last(where: { message in
+               if case .user = message.role { return true }
+               return false
+           }) {
+            adaptiveLearningStore.recordFeedback(
+                isHelpful: isPositive,
+                responseLength: response.text.count
+            )
+            _ = userMessage.text.count
+        }
+
+        latestResponseFeedback = isPositive ? "評価を記録し、次回以降の回答調整に反映します" : "評価を記録しました。改善傾向の参考にします"
     }
 
     @Published var voiceManager = VoiceManager()
     let speechInput = SpeechInputManager()
     let memoryStore = MemoryStore()
+    let adaptiveLearningStore = AdaptiveLearningStore()
     let administratorAuthenticator = AdministratorAuthenticator()
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
     @Published var companionPreferences = CompanionPreferences()
     private let onlineSearchProvider: OnlineSearchProvider
 
-    private let engine: LocalAIEngine
+    private var engine: LocalAIEngine
     private var childObservations = Set<AnyCancellable>()
 
     init(engine: LocalAIEngine? = nil, onlineSearchProvider: OnlineSearchProvider = DuckDuckGoSearchProvider()) {
-        self.engine = engine ?? AIEngineFactory.makeDefaultEngine()
+        self.engine = engine ?? AIEngineFactory.makeDefaultEngine(
+            useOnDeviceDeepLearning: companionPreferences.onDeviceDeepLearningEnabled
+        )
         self.onlineSearchProvider = onlineSearchProvider
         let childPublishers = [
             companionPreferences.objectWillChange,
@@ -68,6 +85,7 @@ final class AssistantViewModel: ObservableObject {
             speechInput.objectWillChange,
             connectivityMonitor.objectWillChange,
             memoryStore.objectWillChange,
+            adaptiveLearningStore.objectWillChange,
             administratorAuthenticator.objectWillChange
         ]
         for publisher in childPublishers {
@@ -103,6 +121,31 @@ final class AssistantViewModel: ObservableObject {
 
     var networkStatusText: String {
         connectivityMonitor.status.displayName
+    }
+
+    var deepLearningStatusText: String {
+        AIEngineFactory.deepLearningStatus(
+            isEnabled: companionPreferences.onDeviceDeepLearningEnabled
+        )
+    }
+
+    func setOnDeviceDeepLearningEnabled(_ enabled: Bool) {
+        guard companionPreferences.onDeviceDeepLearningEnabled != enabled else { return }
+
+        stopCurrentResponse()
+        engine.resetConversation(for: .administrator)
+        engine.resetConversation(for: .guest)
+        companionPreferences.onDeviceDeepLearningEnabled = enabled
+        engine = AIEngineFactory.makeDefaultEngine(useOnDeviceDeepLearning: enabled)
+    }
+
+    @discardableResult
+    func teachAdaptiveLearningRule(_ text: String, kind: AdaptiveLearningStore.RuleKind = .preference) -> Bool {
+        guard administratorAuthenticator.isAuthenticated,
+              companionPreferences.selfLearningEnabled else {
+            return false
+        }
+        return adaptiveLearningStore.addRule(text, kind: kind)
     }
 
     /// Clears the visible transcript whenever the recognized conversation scope changes.
@@ -190,6 +233,32 @@ final class AssistantViewModel: ObservableObject {
         synchronizeVisibleConversationScope(to: conversationScope)
         let conversationGenerationAtStart = conversationScopeGeneration
         messages.append(AssistantMessage(role: .user, text: input))
+
+        if let learningNote = learningNotePayload(from: input) {
+            guard isAdministratorAtStart else {
+                messages.append(AssistantMessage(
+                    role: .assistant,
+                    text: "学習メモの登録には管理者認証が必要です。管理者認証後にもう一度登録してください。"
+                ))
+                return
+            }
+            guard companionPreferences.selfLearningEnabled else {
+                messages.append(AssistantMessage(
+                    role: .assistant,
+                    text: "自己学習がオフになっています。設定から有効にすると、管理者が教えた内容を保存できます。"
+                ))
+                return
+            }
+            let saved = adaptiveLearningStore.addRule(learningNote)
+            messages.append(AssistantMessage(
+                role: .assistant,
+                text: saved
+                    ? "学習メモを端末内に保存しました。今後の管理者向け応答で参考にします。"
+                    : "学習メモを保存できませんでした。空欄・長すぎる内容・秘密情報・保存上限などを確認してください。"
+            ))
+            return
+        }
+
         let gameDirective = updateMiniGameState(for: input, scope: conversationScope)
 
         if handleSocialMediaCommand(input) {
@@ -255,6 +324,12 @@ final class AssistantViewModel: ObservableObject {
             let mediumTermContext = isAdministrator && !isDailyRecapRequest ? memoryStore.mediumTermContext() : ""
             let dailyMemoryContext = isAdministrator && isDailyRecapRequest ? memoryStore.dailyMediumTermContext() : ""
             let humorContext = isAdministrator ? memoryStore.humorContext() : ""
+            let learningContext = isAdministrator && companionPreferences.selfLearningEnabled
+                ? adaptiveLearningStore.learningContext()
+                : ""
+            let learningStyleGuidance = isAdministrator && companionPreferences.selfLearningEnabled
+                ? adaptiveLearningStore.responseStyleGuidance
+                : ""
             let privacyInstructions = STLASecurityPolicy.privacyInstructions(
                 isAdministrator: isAdministrator,
                 knownPerson: knownPerson
@@ -270,6 +345,12 @@ final class AssistantViewModel: ObservableObject {
             }
             if !humorContext.isEmpty {
                 contextSections.append("長期保存されたネットミーム・ギャグ・ユーモア:\n\(humorContext)")
+            }
+            if !learningContext.isEmpty {
+                contextSections.append(learningContext)
+            }
+            if !learningStyleGuidance.isEmpty {
+                contextSections.append("評価から推定した回答スタイルの参考傾向:\n\(learningStyleGuidance)")
             }
             if companionPreferences.freenemyModeEnabled {
                 contextSections.append("""
@@ -385,6 +466,16 @@ final class AssistantViewModel: ObservableObject {
         isProcessing = false
         avatarState = .idle
         avatarMood = .calm
+    }
+
+    private func learningNotePayload(from input: String) -> String? {
+        let prefixes = ["学習して:", "学習して：", "これを覚えて:", "これを覚えて："]
+        for prefix in prefixes where input.hasPrefix(prefix) {
+            let value = String(input.dropFirst(prefix.count))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.isEmpty ? nil : value
+        }
+        return nil
     }
 
     private func handleSocialMediaCommand(_ input: String) -> Bool {
