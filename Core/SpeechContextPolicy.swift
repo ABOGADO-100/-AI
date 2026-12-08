@@ -7,6 +7,76 @@ enum SpeechContextPolicy {
     static let maximumLocationAge: TimeInterval = 120
     static let allowedFutureClockSkew: TimeInterval = 30
 
+    enum ProactiveSpeechDecision: Equatable {
+        case allow
+        case appNotForeground
+        case voiceDisabled
+        case schoolQuietHours
+        case manualQuietMode
+        case microphoneInUse
+        case locationUnavailable
+        case moving
+        case offlineFastTravel
+
+        var explanation: String {
+            switch self {
+            case .allow: return "話しかけてもよい状態です"
+            case .appNotForeground: return "アプリが前面にないため待機中です"
+            case .voiceDisabled: return "音声出力がオフです"
+            case .schoolQuietHours: return "授業時間帯のため静かにしています"
+            case .manualQuietMode: return "手動静音モード中です"
+            case .microphoneInUse: return "音声入力中のため待機しています"
+            case .locationUnavailable: return "周囲の状況を確認できないため、話しかけを控えています"
+            case .moving: return "移動中と判断したため、話しかけを控えています"
+            case .offlineFastTravel: return "通信が不安定な高速移動中のため、話しかけを控えています"
+            }
+        }
+
+        var isAllowed: Bool { self == .allow }
+    }
+
+    /// A transient, deterministic assessment. It stores no location or activity history.
+    static func assessProactiveSpeech(
+        appIsForeground: Bool,
+        isListening: Bool,
+        voiceEnabled: Bool,
+        schoolQuietHours: Bool,
+        manualQuietMode: Bool,
+        locationAwarenessEnabled: Bool,
+        speed: Double?,
+        locationTimestamp: Date?,
+        networkAvailable: Bool,
+        now: Date
+    ) -> ProactiveSpeechDecision {
+        guard appIsForeground else { return .appNotForeground }
+        guard voiceEnabled else { return .voiceDisabled }
+        guard !schoolQuietHours else { return .schoolQuietHours }
+        guard !manualQuietMode else { return .manualQuietMode }
+        guard !isListening else { return .microphoneInUse }
+
+        if locationAwarenessEnabled {
+            guard isLocationFresh(timestamp: locationTimestamp, now: now) else {
+                return .locationUnavailable
+            }
+            if shouldSuppressForMovement(
+                speed: speed,
+                locationTimestamp: locationTimestamp,
+                now: now
+            ) {
+                return .moving
+            }
+            if shouldSuppressProactivePromptDuringOfflineFastTravel(
+                speed: speed,
+                locationTimestamp: locationTimestamp,
+                networkAvailable: networkAvailable,
+                now: now
+            ) {
+                return .offlineFastTravel
+            }
+        }
+        return .allow
+    }
+
     static func isLocationFresh(
         timestamp: Date?,
         now: Date,
