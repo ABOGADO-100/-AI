@@ -92,6 +92,7 @@ struct PrivacyPolicyChecks {
 
         let longTermID = store.memories[0].id
         let originalCreatedAt = store.memories[0].createdAt
+        let mediumTermID = store.mediumTermMemories[0].id
         store.markUsed(texts: ["岩手県の地域活性化に関心がある", "今週の課題を進める"])
         precondition(store.memories[0].useCount == 1, "Long-term use count was not updated")
         precondition(store.mediumTermMemories[0].useCount == 1, "Medium-term use count was not updated")
@@ -112,9 +113,23 @@ struct PrivacyPolicyChecks {
         precondition(store.memories.isEmpty, "Exact memory deletion failed")
         precondition(store.mediumTermMemories.count == 1, "Deleting long-term memory removed medium-term data")
 
+        store.add("再起動後も残る長期記憶")
         let persisted = MemoryStore(storageDirectory: testDirectory, now: { testNow })
+        precondition(
+            persisted.memories.contains(where: { $0.text == "再起動後も残る長期記憶" }),
+            "Long-term memory did not survive reload"
+        )
         precondition(persisted.mediumTermMemories.count == 1, "Medium-term memory did not survive reload")
         precondition(persisted.mediumTermMemories[0].useCount == 1, "Medium-term usage metadata did not persist")
+        precondition(
+            persisted.update(id: mediumTermID, to: "今週の課題を完了する", kind: .general),
+            "Medium-term memory update failed"
+        )
+        precondition(persisted.mediumTermMemories[0].id == mediumTermID, "Medium-term identity changed during update")
+        precondition(
+            !persisted.update(id: mediumTermID, to: "API key: unsafe-value"),
+            "Unsafe medium-term memory update was accepted"
+        )
 
         // Medium-term data expires after 14 days, using last-used time.
         testNow = testNow.addingTimeInterval(15 * 24 * 60 * 60)
@@ -129,6 +144,6 @@ struct PrivacyPolicyChecks {
         persisted.clearAll()
         precondition(persisted.memories.isEmpty && persisted.mediumTermMemories.isEmpty, "Clear-all did not clear both stores")
 
-        print("Privacy, search, and memory regression checks passed: \(cases.count + 20) assertions")
+        print("Privacy, search, and memory regression checks passed: \(cases.count + 23) assertions")
     }
 }
