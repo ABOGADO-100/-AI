@@ -109,10 +109,11 @@ enum OfflineSafetyKitPolicy {
         candidate: OfflineRouteNote,
         replacingID: UUID? = nil
     ) -> Bool {
-        guard notes.contains(where: { $0.id == replacingID }) || replacingID == nil else {
+        if let replacingID {
+            guard notes.contains(where: { $0.id == replacingID }) else { return false }
+        } else if notes.count >= maximumRouteNotes {
             return false
         }
-        if replacingID == nil && notes.count >= maximumRouteNotes { return false }
         return !notes.contains {
             $0.id != replacingID && $0.title.caseInsensitiveCompare(candidate.title) == .orderedSame
         }
