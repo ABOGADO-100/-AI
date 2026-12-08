@@ -420,7 +420,10 @@ final class AssistantViewModel: ObservableObject {
                 音声環境: \(voiceManager.speechEnvironmentDescription)
                 人格プロファイル:
                 \(personalityProfileStore.administratorSummary())
+                自己学習モデルの検証情報:
+                \(adaptiveLearningStore.selfEvaluationSummary())
                 改善案は提案として提示し、人格設定・安全規則・権限を自動変更しないでください。
+                検証件数や損失値が少ない場合、モデルが成長した・回答品質が改善したと断定してはいけません。
                 """)
             }
 
