@@ -59,6 +59,79 @@ struct PrivacyPolicyChecks {
             ),
             "Device-owner authentication alone must not grant administrator access"
         )
+
+        // A voice mismatch only asks for administrator re-confirmation when
+        // speech was recognized and multiple complete voice windows disagree.
+        precondition(
+            VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: true,
+                completedWindowCount: 2,
+                nonAdministratorWindowCount: 2,
+                distinctRegisteredSpeakerCount: 0
+            ),
+            "Two consecutive non-administrator windows did not trigger a re-check"
+        )
+        precondition(
+            !VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: false,
+                transcriptHasContent: true,
+                completedWindowCount: 3,
+                nonAdministratorWindowCount: 3,
+                distinctRegisteredSpeakerCount: 0
+            ),
+            "A guest session incorrectly triggered administrator re-confirmation"
+        )
+        precondition(
+            !VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: false,
+                completedWindowCount: 3,
+                nonAdministratorWindowCount: 3,
+                distinctRegisteredSpeakerCount: 0
+            ),
+            "Background noise without recognized speech triggered a re-check"
+        )
+        precondition(
+            !VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: true,
+                completedWindowCount: 2,
+                nonAdministratorWindowCount: 1,
+                distinctRegisteredSpeakerCount: 1
+            ),
+            "A single uncertain window triggered a re-check"
+        )
+        precondition(
+            VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: true,
+                completedWindowCount: 3,
+                nonAdministratorWindowCount: 1,
+                distinctRegisteredSpeakerCount: 1
+            ),
+            "A sustained mixed-speaker session did not trigger a re-check"
+        )
+        precondition(
+            VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: true,
+                completedWindowCount: 2,
+                nonAdministratorWindowCount: 2,
+                distinctRegisteredSpeakerCount: 2
+            ),
+            "Two registered speakers in one session did not trigger a re-check"
+        )
+        precondition(
+            !VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: true,
+                transcriptHasContent: true,
+                completedWindowCount: 4,
+                nonAdministratorWindowCount: 0,
+                distinctRegisteredSpeakerCount: 1
+            ),
+            "Consistent administrator speech was incorrectly treated as a mismatch"
+        )
         precondition(
             !STLASecurityPolicy.canGrantAdministratorAccess(
                 deviceOwnerVerified: false, administratorVoiceMatched: false
