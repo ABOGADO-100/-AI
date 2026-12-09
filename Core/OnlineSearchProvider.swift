@@ -157,11 +157,11 @@ enum DuckDuckGoHTMLSearchParser {
     static func parse(_ html: String, limit: Int = 5) -> [OnlineSearchResult] {
         guard limit > 0 else { return [] }
         let anchors = matchingElements(
-            pattern: #"(?is)<a\\b([^>]*)>(.*?)</a>"#,
+            pattern: #"(?is)<a\b([^>]*)>(.*?)</a>"#,
             in: html
         )
         let snippets = matchingElements(
-            pattern: #"(?is)<(?:a|div)\\b([^>]*)>(.*?)</(?:a|div)>"#,
+            pattern: #"(?is)<(?:a|div)\b([^>]*)>(.*?)</(?:a|div)>"#,
             in: html
         ).compactMap { attributes, body -> String? in
             guard attributes["class"]?.contains("result__snippet") == true else { return nil }
@@ -187,7 +187,7 @@ enum DuckDuckGoHTMLSearchParser {
             let snippet = snippets.indices.contains(results.count) ? snippets[results.count] : ""
             results.append(
                 OnlineSearchResult(
-                    id: "web-\\(results.count)",
+                    id: "web-\(results.count)",
                     title: String(title.prefix(160)),
                     snippet: snippet,
                     url: url
@@ -217,7 +217,7 @@ enum DuckDuckGoHTMLSearchParser {
 
     private static func parseAttributes(_ source: String) -> [String: String] {
         guard let regex = try? NSRegularExpression(
-            pattern: #"(?is)([a-z_:][a-z0-9_:.:-]*)\\s*=\\s*(?:"([^"]*)"|'([^']*)')"#
+            pattern: #"(?is)([a-z_:][a-z0-9_:.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')"#
         ) else { return [:] }
         let text = source as NSString
         let range = NSRange(location: 0, length: text.length)
