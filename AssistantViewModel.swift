@@ -33,6 +33,10 @@ final class AssistantViewModel: ObservableObject {
 
     @Published private(set) var avatarMood: AvatarMood = .calm
     @Published private(set) var latestResponseFeedback: String?
+    @Published private(set) var isGeneratingSelfDevelopmentProposal = false
+    @Published private(set) var selfDevelopmentStatusMessage: String?
+    private var selfDevelopmentTask: Task<Void, Never>?
+    private var selfDevelopmentRequestID: UUID?
     private var hasRatedLatestResponse = false
 
     var canRateLatestResponse: Bool {
@@ -67,6 +71,7 @@ final class AssistantViewModel: ObservableObject {
     let memoryStore = MemoryStore()
     let adaptiveLearningStore = AdaptiveLearningStore()
     let personalityProfileStore = PersonalityProfileStore()
+    let selfDevelopmentStore = SelfDevelopmentStore()
     let administratorAuthenticator = AdministratorAuthenticator()
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
@@ -93,6 +98,7 @@ final class AssistantViewModel: ObservableObject {
             memoryStore.objectWillChange,
             adaptiveLearningStore.objectWillChange,
             personalityProfileStore.objectWillChange,
+            selfDevelopmentStore.objectWillChange,
             administratorAuthenticator.objectWillChange
         ]
         for publisher in childPublishers {
@@ -165,6 +171,100 @@ final class AssistantViewModel: ObservableObject {
         adaptiveLearningStore.clearAll()
     }
 
+    /// Asks the administrator-scoped model to design one small, testable feature.
+    /// The resulting Swift is stored as an inert proposal and is never executed here.
+    func requestSelfDevelopmentProposal() {
+        guard administratorAuthenticator.isAuthenticated,
+              let sessionAtStart = administratorAuthenticator.authenticatedAt else {
+            selfDevelopmentStatusMessage = "自己開発案を作るには管理者認証が必要です。"
+            return
+        }
+        guard companionPreferences.selfLearningEnabled else {
+            selfDevelopmentStatusMessage = "自己学習を有効にすると、自己開発案を作成できます。"
+            return
+        }
+        guard !isProcessing, !isGeneratingSelfDevelopmentProposal else {
+            selfDevelopmentStatusMessage = "別の処理が終わってから再度お試しください。"
+            return
+        }
+
+        let requestID = UUID()
+        selfDevelopmentRequestID = requestID
+        isGeneratingSelfDevelopmentProposal = true
+        isProcessing = true
+        avatarState = .thinking
+        selfDevelopmentStatusMessage = "機能改善案を検討しています。"
+
+        let prompt = """
+        STLA_SELF_DEVELOPMENT_JSON
+        あなたはローカルAI相棒「ストラ」です。既存機能の改善や不足機能を自分で考え、将来の実装候補を1件だけ設計してください。
+        会話本文・長期記憶・個人情報は渡されていません。次の集計値とアーキテクチャ概要だけを使ってください。
+        現在の構成: Swift / SwiftUIのiOSアプリ、ローカル優先AI、管理者認証、管理者専用記憶、自己学習用小型ニューラルモデル、音声、2Dアバター、オンライン検索、状況に応じた発話抑制。
+        応答回数: \(companionPreferences.assistantResponseCount)
+        良い評価: \(companionPreferences.positiveFeedbackCount)
+        改善が必要な評価: \(companionPreferences.negativeFeedbackCount)
+        学習メモ数: \(adaptiveLearningStore.rules.count)
+        自己学習評価: \(adaptiveLearningStore.selfEvaluationSummary())
+
+        設計条件:
+        - 実際に役立つ小さな機能を優先し、既存機能との重複を避ける。
+        - 固定の安全原則、認証、プライバシー境界、管理者・ゲスト分離を変更しない。
+        - Swiftコードは純粋なロジックの小さな型・関数に限定し、ネットワーク、ファイル、位置情報、音声、認証、Keychain、外部送信、プロセス起動、動的コード実行を使わない。
+        - OS権限や外部サービスが必要な機能を、権限確認なしで実現できると主張しない。
+        - 既存アプリへ自動適用できると主張しない。採用後も人間がコードレビュー・テスト・ビルドを行う。
+        - テスト可能な入力と期待結果を明記する。既存コード全体を見たと偽らない。
+        - コード中に秘密情報、実在する認証情報、個人情報を含めない。
+        JSON以外の文章やMarkdownコードフェンスを付けず、次のキーをすべて含むJSONオブジェクトを返してください:
+        {"title":"短い機能名","problem":"解決する問題","benefit":"期待できる効果","implementationPlan":"実装方針","swiftCode":"レビュー用のSwiftコード本文","testPlan":"テスト項目と期待結果"}
+        """
+
+        selfDevelopmentTask = Task { [weak self] in
+            guard let self else { return }
+            let generated = await engine.generateResponse(for: prompt, scope: .administrator)
+            guard !Task.isCancelled,
+                  self.selfDevelopmentRequestID == requestID,
+                  self.administratorAuthenticator.isAuthenticated,
+                  self.administratorAuthenticator.authenticatedAt == sessionAtStart else {
+                return
+            }
+
+            let statusText: String
+            if let draft = SelfDevelopmentStore.decodeDraft(from: generated),
+               self.selfDevelopmentStore.propose(
+                    draft,
+                    isAdministratorAuthenticated: true
+               ) {
+                statusText = "自己開発案「\(draft.title)」を保存しました。管理者の確認を待っています。"
+            } else {
+                statusText = "提案を安全に保存できませんでした。出力形式・内容・コードの制限を確認してください。"
+            }
+
+            self.selfDevelopmentStatusMessage = statusText
+            self.messages.append(AssistantMessage(role: .assistant, text: statusText))
+            self.isGeneratingSelfDevelopmentProposal = false
+            self.isProcessing = false
+            self.avatarState = .idle
+            self.selfDevelopmentTask = nil
+            self.selfDevelopmentRequestID = nil
+        }
+    }
+
+    func approveSelfDevelopmentProposal(id: UUID) -> Bool {
+        guard administratorAuthenticator.isAuthenticated else { return false }
+        return selfDevelopmentStore.approve(
+            id: id,
+            isAdministratorAuthenticated: true
+        )
+    }
+
+    func rejectSelfDevelopmentProposal(id: UUID) -> Bool {
+        guard administratorAuthenticator.isAuthenticated else { return false }
+        return selfDevelopmentStore.reject(
+            id: id,
+            isAdministratorAuthenticated: true
+        )
+    }
+
     /// Clears the visible transcript whenever the recognized conversation scope changes.
     /// The outgoing model session and mini-game state are also discarded.
     private func synchronizeVisibleConversationScope(to currentScope: AIConversationScope) {
@@ -179,6 +279,11 @@ final class AssistantViewModel: ObservableObject {
         activeResponseID = nil
         activeResponseTask?.cancel()
         activeResponseTask = nil
+        selfDevelopmentTask?.cancel()
+        selfDevelopmentTask = nil
+        selfDevelopmentRequestID = nil
+        isGeneratingSelfDevelopmentProposal = false
+        selfDevelopmentStatusMessage = nil
         proactivePromptID = nil
         proactivePromptTask?.cancel()
         proactivePromptTask = nil
@@ -252,6 +357,18 @@ final class AssistantViewModel: ObservableObject {
         synchronizeVisibleConversationScope(to: conversationScope)
         let conversationGenerationAtStart = conversationScopeGeneration
         messages.append(AssistantMessage(role: .user, text: input))
+
+        if isSelfDevelopmentRequestText(input) {
+            guard isAdministratorAtStart else {
+                messages.append(AssistantMessage(
+                    role: .assistant,
+                    text: "自己開発機能は管理者専用です。管理者認証後に利用してください。"
+                ))
+                return
+            }
+            requestSelfDevelopmentProposal()
+            return
+        }
 
         if let learningNote = learningNotePayload(from: input) {
             guard isAdministratorAtStart else {
@@ -940,6 +1057,11 @@ final class AssistantViewModel: ObservableObject {
 
     private func isSelfReviewRequestText(_ input: String) -> Bool {
         ["自己診断", "改善レポート", "ストラの改善", "自分を振り返って"].contains { input.contains($0) }
+    }
+
+    private func isSelfDevelopmentRequestText(_ input: String) -> Bool {
+        ["自己開発して", "自己開発案", "自分でプログラム", "自分で機能を作",
+         "必要な機能を増やして", "新機能を考えて"].contains { input.contains($0) }
     }
 
     private func isDiscoveryRequestText(_ input: String) -> Bool {
