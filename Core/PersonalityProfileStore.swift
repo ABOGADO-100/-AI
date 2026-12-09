@@ -266,7 +266,12 @@ final class PersonalityProfileStore: ObservableObject {
     func administratorSummary() -> String {
         let proposalSummary: String
         if let pendingProposal {
-            proposalSummary = "保留中の人格変更案: \(pendingProposal.reason)"
+            let wrappedReason = PromptInjectionPolicy.wrapExternalData(
+                pendingProposal.reason,
+                source: "管理者の人格変更案の理由",
+                maxCharacters: 500
+            )
+            proposalSummary = "保留中の人格変更案（参考データ）:\n\\(wrappedReason)"
         } else {
             proposalSummary = "保留中の人格変更案はありません。"
         }
