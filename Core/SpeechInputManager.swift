@@ -12,6 +12,14 @@ final class SpeechInputManager: NSObject, ObservableObject {
     @Published private(set) var sessionSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerRecognitionStatus = "話者確認はマイク入力中だけ行います。"
 
+    var completedSpeakerWindowCount: Int { speakerWindowResults.count }
+
+    var nonAdministratorSpeakerWindowCount: Int {
+        speakerWindowResults.filter { $0 != .administrator }.count
+    }
+
+    var distinctRegisteredSpeakerCount: Int { detectedParticipantLabels.count }
+
     private let audioEngine = AVAudioEngine()
     private var recognitionTask: SFSpeechRecognitionTask?
     private var recognizer: SFSpeechRecognizer?
@@ -26,7 +34,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var sawUnknownSpeakerWindow = false
     private var sawAmbiguousSpeakerWindow = false
 
-    private let speakerWindowDuration: TimeInterval = 1.5
+    // Longer windows reduce accidental matches from brief background sounds.
+    private let speakerWindowDuration: TimeInterval = 2.5
     private let maximumStoredWindows = 20
 
     override init() {
