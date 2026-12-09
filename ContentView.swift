@@ -266,9 +266,6 @@ struct ContentView: View {
             }
             .onChange(of: scenePhase) { _, newPhase in
                 assistant.setAppIsActive(newPhase == .active)
-                if newPhase == .background {
-                    assistant.lockAdministratorSessionForBackground()
-                }
                 if newPhase == .active {
                     consumeShortcutPromptIfPresent()
                 }
