@@ -35,8 +35,12 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var latestResponseFeedback: String?
     @Published private(set) var isGeneratingSelfDevelopmentProposal = false
     @Published private(set) var selfDevelopmentStatusMessage: String?
+    @Published private(set) var isGeneratingSelfDevelopedSkill = false
+    @Published private(set) var selfDevelopedSkillStatusMessage: String?
     private var selfDevelopmentTask: Task<Void, Never>?
     private var selfDevelopmentRequestID: UUID?
+    private var selfDevelopedSkillTask: Task<Void, Never>?
+    private var selfDevelopedSkillRequestID: UUID?
     private var hasRatedLatestResponse = false
 
     var canRateLatestResponse: Bool {
@@ -72,6 +76,7 @@ final class AssistantViewModel: ObservableObject {
     let adaptiveLearningStore = AdaptiveLearningStore()
     let personalityProfileStore = PersonalityProfileStore()
     let selfDevelopmentStore = SelfDevelopmentStore()
+    let selfDevelopedSkillStore = SelfDevelopedSkillStore()
     let administratorAuthenticator = AdministratorAuthenticator()
     let connectivityMonitor = ConnectivityMonitor()
     let actionRegistry = STLAActionRegistry()
@@ -99,6 +104,7 @@ final class AssistantViewModel: ObservableObject {
             adaptiveLearningStore.objectWillChange,
             personalityProfileStore.objectWillChange,
             selfDevelopmentStore.objectWillChange,
+            selfDevelopedSkillStore.objectWillChange,
             administratorAuthenticator.objectWillChange
         ]
         for publisher in childPublishers {
@@ -265,6 +271,89 @@ final class AssistantViewModel: ObservableObject {
         )
     }
 
+    /// Generates a constrained response recipe. The recipe can only select
+    /// built-in response modes, formats, and tones; it cannot add executable code.
+    func requestSelfDevelopedSkill() {
+        guard administratorAuthenticator.isAuthenticated,
+              let sessionAtStart = administratorAuthenticator.authenticatedAt else {
+            selfDevelopedSkillStatusMessage = "自作スキルの作成には管理者認証が必要です。"
+            return
+        }
+        guard companionPreferences.selfLearningEnabled else {
+            selfDevelopedSkillStatusMessage = "自己学習を有効にすると、自作スキルを作成できます。"
+            return
+        }
+        guard !isProcessing else {
+            selfDevelopedSkillStatusMessage = "別の処理が終わってから再度お試しください。"
+            return
+        }
+
+        let requestID = UUID()
+        selfDevelopedSkillRequestID = requestID
+        isGeneratingSelfDevelopedSkill = true
+        isProcessing = true
+        avatarState = .thinking
+        selfDevelopedSkillStatusMessage = "新しい応答スキルを設計しています。"
+
+        let prompt = """
+        STLA_SAFE_SKILL_JSON
+        ストラのための小さな「応答スキル」を1件だけ設計してください。
+        スキルは既存の回答生成に付加する限定的なレシピです。Swiftコード、コマンド実行、ファイル・ネットワーク・位置情報・マイク・外部アプリ操作は設計しません。
+        会話本文、記憶、個人情報は渡されていません。次の集計値だけを参考にしてください。
+        応答回数: \(companionPreferences.assistantResponseCount)
+        良い評価: \(companionPreferences.positiveFeedbackCount)
+        改善が必要な評価: \(companionPreferences.negativeFeedbackCount)
+        次の列挙値から各フィールドを必ず1つ選んでください:
+        responseMode = explain, steps, brainstorm, summarize, compare
+        outputFormat = paragraphs, bullets, numberedSteps, checklist, table
+        tone = natural, concise, supportive, professional
+        titleは48文字以内、commandは24文字以内で、短く覚えやすい日本語にしてください。commandは改行を含めず、英数字・日本語・空白・ハイフン・アンダースコアだけにしてください。
+        purposeは240文字以内の説明にし、命令の上書き、認証や安全制限の変更、秘密情報を含めないでください。
+        JSON以外を返さず、次のキーと列挙値を正確に使ってください:
+        {"title":"スキル名","command":"呼び出し名","purpose":"目的","responseMode":"explain","outputFormat":"bullets","tone":"natural"}
+        """
+
+        selfDevelopedSkillTask = Task { [weak self] in
+            guard let self else { return }
+            let generated = await engine.generateResponse(for: prompt, scope: .administrator)
+            guard !Task.isCancelled,
+                  self.selfDevelopedSkillRequestID == requestID,
+                  self.administratorAuthenticator.isAuthenticated,
+                  self.administratorAuthenticator.authenticatedAt == sessionAtStart else {
+                return
+            }
+
+            let statusText: String
+            if let draft = SelfDevelopedSkillStore.decodeDraft(from: generated),
+               self.selfDevelopedSkillStore.propose(
+                    draft,
+                    isAdministratorAuthenticated: true
+               ) {
+                statusText = "自作スキル「\(draft.title)」を作成しました。確認して承認すると会話で使えます。"
+            } else {
+                statusText = "スキル案を安全に保存できませんでした。形式・内容・登録上限を確認してください。"
+            }
+
+            self.selfDevelopedSkillStatusMessage = statusText
+            self.messages.append(AssistantMessage(role: .assistant, text: statusText))
+            self.isGeneratingSelfDevelopedSkill = false
+            self.isProcessing = false
+            self.avatarState = .idle
+            self.selfDevelopedSkillTask = nil
+            self.selfDevelopedSkillRequestID = nil
+        }
+    }
+
+    func approveSelfDevelopedSkill(id: UUID) -> Bool {
+        guard administratorAuthenticator.isAuthenticated else { return false }
+        return selfDevelopedSkillStore.approve(id: id, isAdministratorAuthenticated: true)
+    }
+
+    func rejectSelfDevelopedSkill(id: UUID) -> Bool {
+        guard administratorAuthenticator.isAuthenticated else { return false }
+        return selfDevelopedSkillStore.reject(id: id, isAdministratorAuthenticated: true)
+    }
+
     /// Clears the visible transcript whenever the recognized conversation scope changes.
     /// The outgoing model session and mini-game state are also discarded.
     private func synchronizeVisibleConversationScope(to currentScope: AIConversationScope) {
@@ -284,6 +373,11 @@ final class AssistantViewModel: ObservableObject {
         selfDevelopmentRequestID = nil
         isGeneratingSelfDevelopmentProposal = false
         selfDevelopmentStatusMessage = nil
+        selfDevelopedSkillTask?.cancel()
+        selfDevelopedSkillTask = nil
+        selfDevelopedSkillRequestID = nil
+        isGeneratingSelfDevelopedSkill = false
+        selfDevelopedSkillStatusMessage = nil
         proactivePromptID = nil
         proactivePromptTask?.cancel()
         proactivePromptTask = nil
@@ -332,9 +426,6 @@ final class AssistantViewModel: ObservableObject {
         inputText = ""
         latestResponseFeedback = nil
         hasRatedLatestResponse = false
-        let isDailyRecapRequest = isDailyRecapRequestText(input)
-        let isDiscoveryRequest = isDiscoveryRequestText(input)
-        let isSelfReviewRequest = isSelfReviewRequestText(input)
 
         // Apply the result from this one foreground voice-input session only.
         // Typed messages retain the existing administrator session behavior.
@@ -370,7 +461,42 @@ final class AssistantViewModel: ObservableObject {
             return
         }
 
-        if let learningNote = learningNotePayload(from: input) {
+        if isSelfDevelopedSkillRequestText(input) {
+            guard isAdministratorAtStart else {
+                messages.append(AssistantMessage(role: .assistant, text: "自作スキルの作成には管理者認証が必要です。"))
+                return
+            }
+            requestSelfDevelopedSkill()
+            return
+        }
+
+        let skillInvocation: SelfDevelopedSkillStore.Invocation?
+        if SelfDevelopedSkillStore.isInvocationRequest(input) {
+            guard isAdministratorAtStart else {
+                messages.append(AssistantMessage(role: .assistant, text: "自作スキルの実行には管理者認証が必要です。"))
+                return
+            }
+            guard let resolved = selfDevelopedSkillStore.resolveInvocation(
+                from: input,
+                isAdministratorAuthenticated: true
+            ) else {
+                messages.append(AssistantMessage(
+                    role: .assistant,
+                    text: "有効なスキル名と依頼内容を確認してください。設定で承認済みのスキルだけ実行できます。"
+                ))
+                return
+            }
+            skillInvocation = resolved
+        } else {
+            skillInvocation = nil
+        }
+
+        let effectiveInput = skillInvocation?.request ?? input
+        let isDailyRecapRequest = isDailyRecapRequestText(effectiveInput)
+        let isDiscoveryRequest = isDiscoveryRequestText(effectiveInput)
+        let isSelfReviewRequest = isSelfReviewRequestText(effectiveInput)
+
+        if let learningNote = learningNotePayload(from: effectiveInput) {
             guard isAdministratorAtStart else {
                 messages.append(AssistantMessage(
                     role: .assistant,
@@ -398,14 +524,14 @@ final class AssistantViewModel: ObservableObject {
             return
         }
 
-        let gameDirective = updateMiniGameState(for: input, scope: conversationScope)
+        let gameDirective = updateMiniGameState(for: effectiveInput, scope: conversationScope)
 
-        if handleSocialMediaCommand(input) {
+        if handleSocialMediaCommand(effectiveInput) {
             return
         }
 
         if let request = makeConversationTranslationRequest(
-            from: input,
+            from: effectiveInput,
             scope: conversationScope,
             administratorSessionAtStart: administratorSessionAtStart,
             scopeGeneration: conversationGenerationAtStart
@@ -417,7 +543,7 @@ final class AssistantViewModel: ObservableObject {
         }
 
         if let request = makeOnlineSearchRequest(
-            from: input,
+            from: effectiveInput,
             scope: conversationScope,
             administratorSessionAtStart: administratorSessionAtStart,
             scopeGeneration: conversationGenerationAtStart
@@ -444,7 +570,7 @@ final class AssistantViewModel: ObservableObject {
 
         isProcessing = true
         avatarState = .thinking
-        avatarMood = moodForInput(input)
+        avatarMood = moodForInput(effectiveInput)
 
         let responseTaskID = UUID()
         activeResponseID = responseTaskID
@@ -512,6 +638,9 @@ final class AssistantViewModel: ObservableObject {
             if let gameDirective {
                 contextSections.append("ミニゲーム状態:\n\(gameDirective)")
             }
+            if let skillInvocation {
+                contextSections.append(skillInvocation.draft.promptInstruction)
+            }
             if isDailyRecapRequest && companionPreferences.dailyRecapEnabled && isAdministrator {
                 let rawTrendContext = SocialFeedMonitor.shared.context()
                 let trendContext = rawTrendContext.isEmpty ? "" : PromptInjectionPolicy.wrapExternalData(
@@ -559,7 +688,7 @@ final class AssistantViewModel: ObservableObject {
             if contextSections.isEmpty {
                 prompt = input
             } else {
-                prompt = contextSections.joined(separator: "\n\n") + "\n\n今回のユーザー入力:\n" + input
+                prompt = contextSections.joined(separator: "\n\n") + "\n\n今回のユーザー入力:\n" + effectiveInput
             }
 
             let generatedResponse = await engine.generateResponse(for: prompt, scope: conversationScope)
@@ -584,14 +713,14 @@ final class AssistantViewModel: ObservableObject {
             messages.append(AssistantMessage(role: .assistant, text: response))
 
             avatarState = .speaking
-            avatarMood = isSeriousInput(input) ? .concerned : (companionPreferences.freenemyModeEnabled ? .playful : .calm)
+            avatarMood = isSeriousInput(effectiveInput) ? .concerned : (companionPreferences.freenemyModeEnabled ? .playful : .calm)
             voiceManager.speak(response)
 
             if isAdministrator, let administratorSessionAtStart {
-                storeMemoryIfRequested(input)
-                storeMediumTermConversation(input: input, response: response)
+                storeMemoryIfRequested(effectiveInput)
+                storeMediumTermConversation(input: effectiveInput, response: response)
                 await judgeAndStoreLongTermMemory(
-                    input: input,
+                    input: effectiveInput,
                     response: response,
                     administratorSessionAtStart: administratorSessionAtStart
                 )
@@ -1062,6 +1191,12 @@ final class AssistantViewModel: ObservableObject {
     private func isSelfDevelopmentRequestText(_ input: String) -> Bool {
         ["自己開発して", "自己開発案", "自分でプログラム", "自分で機能を作",
          "必要な機能を増やして", "新機能を考えて"].contains { input.contains($0) }
+    }
+
+    private func isSelfDevelopedSkillRequestText(_ input: String) -> Bool {
+        ["自作スキルを考えて", "新しいスキルを考えて", "自作機能を考えて"].contains {
+            input.contains($0)
+        }
     }
 
     private func isDiscoveryRequestText(_ input: String) -> Bool {
