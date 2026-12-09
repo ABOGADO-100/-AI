@@ -831,6 +831,108 @@ private struct SettingsView: View {
                     }
                 }
 
+                Section("自己開発") {
+                    if assistant.administratorAuthenticator.isAuthenticated {
+                        Text("ストラ自身が改善点を考え、実装方針・Swiftコード・テスト案を作成します。生成コードは端末内に提案として保存し、実行・アプリへの自動適用はしません。管理者が内容を確認し、採用候補として承認した後も、実装・コードレビュー・テスト・ビルドは別途必要です。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Button {
+                            assistant.requestSelfDevelopmentProposal()
+                        } label: {
+                            Label(
+                                assistant.isGeneratingSelfDevelopmentProposal
+                                    ? "機能改善案を検討中…"
+                                    : "ストラに自己開発を依頼",
+                                systemImage: "hammer.circle"
+                            )
+                        }
+                        .disabled(
+                            assistant.isGeneratingSelfDevelopmentProposal
+                            || assistant.isProcessing
+                            || !assistant.companionPreferences.selfLearningEnabled
+                        )
+
+                        LabeledContent(
+                            "確認待ち",
+                            value: "\(assistant.selfDevelopmentStore.pendingCount)件"
+                        )
+                        LabeledContent(
+                            "採用候補として承認済み",
+                            value: "\(assistant.selfDevelopmentStore.approvedCount)件"
+                        )
+
+                        ForEach(assistant.selfDevelopmentStore.proposals.prefix(8)) { proposal in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(proposal.draft.title)
+                                        .font(.headline)
+                                    Spacer()
+                                    Text(proposal.status.displayName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Text("解決する問題: \(proposal.draft.problem)")
+                                    .font(.subheadline)
+                                Text("期待する効果: \(proposal.draft.benefit)")
+                                    .font(.subheadline)
+                                Text("実装方針: \(proposal.draft.implementationPlan)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
+                                DisclosureGroup("生成されたSwiftコードとテスト案") {
+                                    Text(proposal.draft.swiftCode)
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text("テスト案: \(proposal.draft.testPlan)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                if proposal.status == .awaitingReview {
+                                    HStack {
+                                        Button("採用候補として承認") {
+                                            _ = assistant.approveSelfDevelopmentProposal(id: proposal.id)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+
+                                        Button("却下", role: .destructive) {
+                                            _ = assistant.rejectSelfDevelopmentProposal(id: proposal.id)
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+
+                                Button("この提案を削除", role: .destructive) {
+                                    _ = assistant.selfDevelopmentStore.remove(
+                                        id: proposal.id,
+                                        isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                                    )
+                                }
+                                .font(.caption)
+                            }
+                            .padding(.vertical, 4)
+                        }
+
+                        if let status = assistant.selfDevelopmentStatusMessage {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let error = assistant.selfDevelopmentStore.persistenceErrorMessage {
+                            Label(error, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    } else {
+                        Text("自己開発案の作成・閲覧・承認には管理者認証が必要です。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("言語") {
                     Label("標準言語", systemImage: "globe")
                     Text("日本語")
