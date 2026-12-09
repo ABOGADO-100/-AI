@@ -132,6 +132,28 @@ struct PrivacyPolicyChecks {
             ),
             "Consistent administrator speech was incorrectly treated as a mismatch"
         )
+
+        let searchHTMLFixture = """
+        <div class="result">
+          <a class="result__a" href="https://example.com/story">検索テスト <b>記事</b> &amp; 解説</a>
+          <a class="result__snippet">公開された <strong>説明</strong> &amp; 補足情報</a>
+          <a class="result__a" href="javascript:alert(1)">不正なリンク</a>
+        </div>
+        """
+        let parsedSearchResults = DuckDuckGoHTMLSearchParser.parse(searchHTMLFixture)
+        precondition(parsedSearchResults.count == 1, "HTML search parser accepted an unsafe link or missed a valid result")
+        precondition(
+            parsedSearchResults[0].title == "検索テスト 記事 & 解説",
+            "HTML search parser did not remove markup or decode the result title"
+        )
+        precondition(
+            parsedSearchResults[0].snippet == "公開された 説明 & 補足情報",
+            "HTML search parser did not extract or decode the result snippet"
+        )
+        precondition(
+            parsedSearchResults[0].url?.absoluteString == "https://example.com/story",
+            "HTML search parser did not preserve the validated HTTPS destination"
+        )
         precondition(
             !STLASecurityPolicy.canGrantAdministratorAccess(
                 deviceOwnerVerified: false, administratorVoiceMatched: false
