@@ -169,3 +169,26 @@ enum SpeechContextPolicy {
         return true
     }
 }
+
+/// Conservative trigger for asking an already-authenticated administrator to
+/// re-confirm after foreground speech input. A transcript and multiple complete
+/// windows are required; one uncertain/noisy window is not enough by itself.
+enum VoiceMismatchPolicy {
+    static func shouldRequestAdministratorReconfirmation(
+        isAdministratorAuthenticated: Bool,
+        transcriptHasContent: Bool,
+        completedWindowCount: Int,
+        nonAdministratorWindowCount: Int,
+        distinctRegisteredSpeakerCount: Int
+    ) -> Bool {
+        guard isAdministratorAuthenticated,
+              transcriptHasContent,
+              completedWindowCount >= 2 else {
+            return false
+        }
+
+        return nonAdministratorWindowCount >= 2
+            || distinctRegisteredSpeakerCount > 1
+            || (completedWindowCount >= 3 && nonAdministratorWindowCount >= 1)
+    }
+}
