@@ -28,9 +28,25 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
             throw URLError(.dataLengthExceedsMaximum)
         }
 
+        // The Instant Answer API is useful for concise summaries, but it often
+        // returns no web results for ordinary or recent queries. Fall back to
+        // DuckDuckGo's public HTML results instead of treating that as no search.
+        do {
+            let instantResults = try await searchInstantAnswers(query: normalizedQuery)
+            if !instantResults.isEmpty {
+                return instantResults
+            }
+        } catch {
+            // Try the public web-results endpoint below.
+        }
+
+        return try await searchWebResults(query: normalizedQuery)
+    }
+
+    private func searchInstantAnswers(query: String) async throws -> [OnlineSearchResult] {
         var components = URLComponents(string: "https://api.duckduckgo.com/")
         components?.queryItems = [
-            URLQueryItem(name: "q", value: normalizedQuery),
+            URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "format", value: "json"),
             URLQueryItem(name: "no_html", value: "1"),
             URLQueryItem(name: "skip_disambig", value: "1")
@@ -46,7 +62,6 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response) = try await session.data(for: request)
-
         guard let http = response as? HTTPURLResponse,
               200..<300 ~= http.statusCode,
               data.count <= 1_000_000 else {
@@ -60,7 +75,7 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
             results.append(
                 OnlineSearchResult(
                     id: "abstract",
-                    title: String((decoded.Heading.isEmpty ? normalizedQuery : decoded.Heading).prefix(160)),
+                    title: String((decoded.Heading.isEmpty ? query : decoded.Heading).prefix(160)),
                     snippet: String(decoded.AbstractText.prefix(1_000)),
                     url: PromptInjectionPolicy.safeHTTPSURL(URL(string: decoded.AbstractURL))
                 )
@@ -74,6 +89,29 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
         }
 
         return results
+    }
+
+    private func searchWebResults(query: String) async throws -> [OnlineSearchResult] {
+        var components = URLComponents(string: "https://html.duckduckgo.com/html/")
+        components?.queryItems = [URLQueryItem(name: "q", value: query)]
+        guard let url = components?.url else {
+            throw URLError(.badURL)
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue("STLA iOS assistant", forHTTPHeaderField: "User-Agent")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              200..<300 ~= http.statusCode,
+              data.count <= 2_000_000 else {
+            throw URLError(.badServerResponse)
+        }
+
+        return DuckDuckGoHTMLSearchParser.parse(String(decoding: data, as: UTF8.self))
     }
 
     private struct DuckDuckGoResponse: Decodable {
@@ -108,6 +146,131 @@ struct DuckDuckGoSearchProvider: OnlineSearchProvider {
                 return nil
             }
         }
+    }
+}
+
+
+
+/// Small, dependency-free parser for DuckDuckGo's public HTML result page.
+/// Only HTTPS links are returned; tracker links are unwrapped before validation.
+enum DuckDuckGoHTMLSearchParser {
+    static func parse(_ html: String, limit: Int = 5) -> [OnlineSearchResult] {
+        guard limit > 0 else { return [] }
+        let anchors = matchingElements(
+            pattern: #"(?is)<a\\b([^>]*)>(.*?)</a>"#,
+            in: html
+        )
+        let snippets = matchingElements(
+            pattern: #"(?is)<(?:a|div)\\b([^>]*)>(.*?)</(?:a|div)>"#,
+            in: html
+        ).compactMap { attributes, body -> String? in
+            guard attributes["class"]?.contains("result__snippet") == true else { return nil }
+            let value = cleanText(body)
+            return value.isEmpty ? nil : String(value.prefix(1_000))
+        }
+
+        var results: [OnlineSearchResult] = []
+        var seenURLs = Set<String>()
+
+        for (attributes, body) in anchors {
+            guard attributes["class"]?.contains("result__a") == true,
+                  let rawHref = attributes["href"],
+                  let url = resolvedHTTPSURL(from: rawHref),
+                  !seenURLs.contains(url.absoluteString) else {
+                continue
+            }
+
+            let title = cleanText(body)
+            guard !title.isEmpty else { continue }
+            seenURLs.insert(url.absoluteString)
+
+            let snippet = snippets.indices.contains(results.count) ? snippets[results.count] : ""
+            results.append(
+                OnlineSearchResult(
+                    id: "web-\\(results.count)",
+                    title: String(title.prefix(160)),
+                    snippet: snippet,
+                    url: url
+                )
+            )
+            if results.count >= min(limit, 10) {
+                break
+            }
+        }
+        return results
+    }
+
+    private static func matchingElements(
+        pattern: String,
+        in html: String
+    ) -> [([String: String], String)] {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let source = html as NSString
+        let fullRange = NSRange(location: 0, length: source.length)
+        return regex.matches(in: html, range: fullRange).compactMap { match in
+            guard match.numberOfRanges >= 3 else { return nil }
+            let attributeText = source.substring(with: match.range(at: 1))
+            let body = source.substring(with: match.range(at: 2))
+            return (parseAttributes(attributeText), body)
+        }
+    }
+
+    private static func parseAttributes(_ source: String) -> [String: String] {
+        guard let regex = try? NSRegularExpression(
+            pattern: #"(?is)([a-z_:][a-z0-9_:.:-]*)\\s*=\\s*(?:"([^"]*)"|'([^']*)')"#
+        ) else { return [:] }
+        let text = source as NSString
+        let range = NSRange(location: 0, length: text.length)
+        var values: [String: String] = [:]
+        for match in regex.matches(in: source, range: range) {
+            guard match.numberOfRanges >= 4 else { continue }
+            let key = text.substring(with: match.range(at: 1)).lowercased()
+            let valueRange = match.range(at: 2).location == NSNotFound
+                ? match.range(at: 3)
+                : match.range(at: 2)
+            values[key] = decodeEntities(text.substring(with: valueRange))
+        }
+        return values
+    }
+
+    private static func cleanText(_ html: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"(?is)<[^>]+>"#) else {
+            return decodeEntities(html).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let range = NSRange(location: 0, length: (html as NSString).length)
+        let plain = regex.stringByReplacingMatches(in: html, range: range, withTemplate: " ")
+        return decodeEntities(plain)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func decodeEntities(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&#x27;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+    }
+
+    private static func resolvedHTTPSURL(from rawValue: String) -> URL? {
+        let decoded = decodeEntities(rawValue)
+        guard let candidate = URL(string: decoded, relativeTo: URL(string: "https://duckduckgo.com/"))?.absoluteURL else {
+            return nil
+        }
+
+        var destination = candidate
+        let host = candidate.host?.lowercased() ?? ""
+        if (host == "duckduckgo.com" || host.hasSuffix(".duckduckgo.com")),
+           let components = URLComponents(url: candidate, resolvingAgainstBaseURL: false),
+           let target = components.queryItems?.first(where: { $0.name == "uddg" })?.value,
+           let unwrapped = URL(string: target) {
+            destination = unwrapped
+        }
+
+        return PromptInjectionPolicy.safeHTTPSURL(destination)
     }
 }
 
