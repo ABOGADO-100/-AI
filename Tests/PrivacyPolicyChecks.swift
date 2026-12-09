@@ -1061,6 +1061,6 @@ struct PrivacyPolicyChecks {
             "Existing route note could not be replaced"
         )
 
-        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, prompt-injection, location-safety, and offline-safety checks passed: \(cases.count + 130) assertions")
+        print("Privacy, search, memory, speech, response-cancellation, adaptive-learning, prompt-injection, location-safety, and offline-safety checks passed: \(cases.count + 133) assertions")
     }
 }
