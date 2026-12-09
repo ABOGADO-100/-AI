@@ -929,7 +929,7 @@ private struct SettingsView: View {
 
                         Divider()
 
-                        Text("自作スキルは、既存の回答モード・出力形式・口調を組み合わせた限定機能です。承認後は「スキル実行: 呼び出し名\\n依頼内容」で使えます。生成コードを実行したり、端末の権限や安全設定を変更したりはしません。")
+                        Text("自作スキルは、既存の回答モード・出力形式・口調を組み合わせた限定機能です。承認後は「スキル実行: 呼び出し名\n依頼内容」で使えます。生成コードを実行したり、端末の権限や安全設定を変更したりはしません。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
 
@@ -978,7 +978,7 @@ private struct SettingsView: View {
                                     .foregroundStyle(.secondary)
 
                                 if skill.status == .active {
-                                    Text("使用例: スキル実行: \(skill.draft.command)\\n依頼内容")
+                                    Text("使用例: スキル実行: \(skill.draft.command)\n依頼内容")
                                         .font(.system(.caption, design: .monospaced))
                                         .textSelection(.enabled)
                                 } else if skill.status == .awaitingReview {
