@@ -271,7 +271,7 @@ final class PersonalityProfileStore: ObservableObject {
                 source: "管理者の人格変更案の理由",
                 maxCharacters: 500
             )
-            proposalSummary = "保留中の人格変更案（参考データ）:\n\\(wrappedReason)"
+            proposalSummary = "保留中の人格変更案（参考データ）:\n\(wrappedReason)"
         } else {
             proposalSummary = "保留中の人格変更案はありません。"
         }
