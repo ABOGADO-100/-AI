@@ -926,6 +926,96 @@ private struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
+
+                        Divider()
+
+                        Text("自作スキルは、既存の回答モード・出力形式・口調を組み合わせた限定機能です。承認後は「スキル実行: 呼び出し名\\n依頼内容」で使えます。生成コードを実行したり、端末の権限や安全設定を変更したりはしません。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        Button {
+                            assistant.requestSelfDevelopedSkill()
+                        } label: {
+                            Label(
+                                assistant.isGeneratingSelfDevelopedSkill
+                                    ? "自作スキルを設計中…"
+                                    : "新しい自作スキルを考案",
+                                systemImage: "sparkles.rectangle.stack"
+                            )
+                        }
+                        .disabled(
+                            assistant.isGeneratingSelfDevelopedSkill
+                            || assistant.isProcessing
+                            || !assistant.companionPreferences.selfLearningEnabled
+                        )
+
+                        LabeledContent(
+                            "承認待ちスキル",
+                            value: "\(assistant.selfDevelopedSkillStore.pendingCount)件"
+                        )
+                        LabeledContent(
+                            "有効なスキル",
+                            value: "\(assistant.selfDevelopedSkillStore.activeCount)件"
+                        )
+
+                        ForEach(assistant.selfDevelopedSkillStore.proposals.prefix(8)) { skill in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(skill.draft.title)
+                                        .font(.headline)
+                                    Spacer()
+                                    Text(skill.status.displayName)
+                                        .font(.caption)
+                                        .foregroundStyle(skill.status == .active ? .green : .secondary)
+                                }
+
+                                Text("呼び出し名: \(skill.draft.command)")
+                                    .font(.subheadline)
+                                Text("目的: \(skill.draft.purpose)")
+                                    .font(.caption)
+                                Text("動作: \(skill.draft.responseMode.displayName)・\(skill.draft.outputFormat.displayName)・\(skill.draft.tone.displayName)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+
+                                if skill.status == .active {
+                                    Text("使用例: スキル実行: \(skill.draft.command)\\n依頼内容")
+                                        .font(.system(.caption, design: .monospaced))
+                                        .textSelection(.enabled)
+                                } else if skill.status == .awaitingReview {
+                                    HStack {
+                                        Button("承認して有効化") {
+                                            _ = assistant.approveSelfDevelopedSkill(id: skill.id)
+                                        }
+                                        .buttonStyle(.borderedProminent)
+
+                                        Button("却下", role: .destructive) {
+                                            _ = assistant.rejectSelfDevelopedSkill(id: skill.id)
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+
+                                Button("このスキルを削除", role: .destructive) {
+                                    _ = assistant.selfDevelopedSkillStore.remove(
+                                        id: skill.id,
+                                        isAdministratorAuthenticated: assistant.administratorAuthenticator.isAuthenticated
+                                    )
+                                }
+                                .font(.caption)
+                            }
+                            .padding(.vertical, 4)
+                        }
+
+                        if let status = assistant.selfDevelopedSkillStatusMessage {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let error = assistant.selfDevelopedSkillStore.persistenceErrorMessage {
+                            Label(error, systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
                     } else {
                         Text("自己開発案の作成・閲覧・承認には管理者認証が必要です。")
                             .font(.caption)
