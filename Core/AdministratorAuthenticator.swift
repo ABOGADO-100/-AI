@@ -117,22 +117,11 @@ final class AdministratorAuthenticator: ObservableObject {
 
     func identifyCurrentSpeaker() async -> SpeakerRecognition {
         do {
-            let result = try await voiceIdentityManager.identifyCurrentSpeaker()
-            switch result {
-            case .administrator:
-                // Speaker classification alone never grants administrator access.
-                // The dedicated administrator authentication action is required.
-                if !isAuthenticated {
-                    clearAdministratorSession()
-                }
-            case .knownPerson(_), .unknown, .ambiguous:
-                // A different or uncertain speaker must not inherit an existing
-                // administrator session.
-                clearAdministratorSession()
-            }
-            return result
+            // Classification is returned to the view model so it can present a
+            // clear re-check prompt before the administrator scope is discarded.
+            // This method never grants access; only authenticate() can do that.
+            return try await voiceIdentityManager.identifyCurrentSpeaker()
         } catch {
-            clearAdministratorSession()
             errorMessage = error.localizedDescription
             return .unknown
         }
