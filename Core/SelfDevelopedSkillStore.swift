@@ -138,7 +138,7 @@ final class SelfDevelopedSkillStore: ObservableObject {
         var reviewedAt: Date?
     }
 
-    struct Invocation {
+    struct Invocation: Equatable {
         let draft: Draft
         let request: String
     }
