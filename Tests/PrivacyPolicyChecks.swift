@@ -1241,7 +1241,7 @@ struct PrivacyPolicyChecks {
         precondition(!SelfDevelopedSkillStore.isValid(injectedSkill), "A prompt-injection skill was accepted")
         let invalidCommandSkill = SelfDevelopedSkillStore.Draft(
             title: skillDraft.title,
-            command: "手順整理\\n別コマンド",
+            command: "手順整理\n別コマンド",
             purpose: skillDraft.purpose,
             responseMode: .steps,
             outputFormat: .numberedSteps,
@@ -1271,7 +1271,7 @@ struct PrivacyPolicyChecks {
         )
         precondition(
             skillStore.resolveInvocation(
-                from: "スキル実行: 手順整理\\n数学の復習方法",
+                from: "スキル実行: 手順整理\n数学の復習方法",
                 isAdministratorAuthenticated: true
             ) == nil,
             "A skill awaiting review was executable"
@@ -1288,13 +1288,13 @@ struct PrivacyPolicyChecks {
         )
         precondition(
             reloadedSkillStore.resolveInvocation(
-                from: "スキル実行: 手順整理\\n数学の復習方法",
+                from: "スキル実行: 手順整理\n数学の復習方法",
                 isAdministratorAuthenticated: false
             ) == nil,
             "A guest executed an administrator skill"
         )
         let invocation = reloadedSkillStore.resolveInvocation(
-            from: "スキル実行: 手順整理\\n数学の復習方法",
+            from: "スキル実行: 手順整理\n数学の復習方法",
             isAdministratorAuthenticated: true
         )
         precondition(invocation?.request == "数学の復習方法", "Skill invocation did not extract the request")
@@ -1308,7 +1308,7 @@ struct PrivacyPolicyChecks {
         )
         precondition(
             reloadedSkillStore.resolveInvocation(
-                from: "スキル実行: 未登録\\n何か",
+                from: "スキル実行: 未登録\n何か",
                 isAdministratorAuthenticated: true
             ) == nil,
             "An unknown skill command was accepted"
@@ -1321,7 +1321,7 @@ struct PrivacyPolicyChecks {
             "A skill command without a request was accepted"
         )
         precondition(
-            SelfDevelopedSkillStore.isInvocationRequest("スキル実行: 手順整理\\n数学"),
+            SelfDevelopedSkillStore.isInvocationRequest("スキル実行: 手順整理\n数学"),
             "Skill invocation prefix was not detected"
         )
         precondition(
