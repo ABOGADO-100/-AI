@@ -630,7 +630,7 @@ struct PrivacyPolicyChecks {
 
         // Self-development proposals are inert code drafts and require administrator review.
         let developmentDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("STLA-Self-Development-Tests-\\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("STLA-Self-Development-Tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: developmentDirectory) }
         let developmentDraft = SelfDevelopmentStore.Draft(
             title: "安全な挨拶ヘルパー",
