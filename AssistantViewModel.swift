@@ -951,6 +951,11 @@ final class AssistantViewModel: ObservableObject {
         speakerStatusMessage = "声を確認しています。登録済みの相手が3秒ほど話してください。"
         Task {
             let result = await administratorAuthenticator.identifyCurrentSpeaker()
+            if let recognitionError = administratorAuthenticator.errorMessage {
+                currentSpeakerRecognition = nil
+                speakerStatusMessage = recognitionError
+                return
+            }
             if administratorSessionWasActive && result != .administrator {
                 requestAdministratorReconfirmationAfterVoiceMismatch()
                 return
