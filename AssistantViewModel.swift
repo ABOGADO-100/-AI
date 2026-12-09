@@ -20,6 +20,7 @@ final class AssistantViewModel: ObservableObject {
     @Published private(set) var currentSpeakerRecognition: SpeakerRecognition?
     @Published private(set) var speakerStatusMessage: String?
     private var hasPendingSpeechSpeakerResult = false
+    private var pendingConversationScopeNotice: String?
     private var foregroundTimer: Timer?
     private var isAppInForeground = false
     private var isGeneratingProactivePrompt = false
@@ -394,12 +395,17 @@ final class AssistantViewModel: ObservableObject {
         currentSpeakerRecognition = nil
         hasPendingSpeechSpeakerResult = false
         speakerStatusMessage = nil
+        let transitionNotice = pendingConversationScopeNotice
+        pendingConversationScopeNotice = nil
         messages = [
             AssistantMessage(
                 role: .assistant,
-                text: "会話相手が切り替わったため、会話を新しく始めます。"
+                text: transitionNotice ?? "会話相手が切り替わったため、会話を新しく始めます。"
             )
         ]
+        if let transitionNotice, isAppInForeground, voiceManager.canSpeakNow {
+            voiceManager.speak(transitionNotice)
+        }
     }
 
     private func isConversationScopeCurrent(
@@ -438,6 +444,12 @@ final class AssistantViewModel: ObservableObject {
             recognizedSpeaker = currentSpeakerRecognition
         }
         currentSpeakerRecognition = nil
+        if administratorAuthenticator.isAuthenticated,
+           let recognizedSpeaker,
+           recognizedSpeaker != .administrator {
+            requestAdministratorReconfirmationAfterVoiceMismatch()
+            return
+        }
         if let recognizedSpeaker {
             administratorAuthenticator.applySpeakerRecognition(recognizedSpeaker)
         }
@@ -935,9 +947,14 @@ final class AssistantViewModel: ObservableObject {
               !speechInput.isFinalizingSpeakerAnalysis else { return }
 
         voiceManager.stop()
+        let administratorSessionWasActive = administratorAuthenticator.isAuthenticated
         speakerStatusMessage = "声を確認しています。登録済みの相手が3秒ほど話してください。"
         Task {
             let result = await administratorAuthenticator.identifyCurrentSpeaker()
+            if administratorSessionWasActive && result != .administrator {
+                requestAdministratorReconfirmationAfterVoiceMismatch()
+                return
+            }
             currentSpeakerRecognition = result
 
             switch result {
@@ -1001,6 +1018,18 @@ final class AssistantViewModel: ObservableObject {
             await speechInput.waitForSpeakerAnalysisToFinish()
             guard isAppInForeground else { return }
 
+            let shouldReconfirmAdministrator = VoiceMismatchPolicy.shouldRequestAdministratorReconfirmation(
+                isAdministratorAuthenticated: administratorAuthenticator.isAuthenticated,
+                transcriptHasContent: !transcript.isEmpty,
+                completedWindowCount: speechInput.completedSpeakerWindowCount,
+                nonAdministratorWindowCount: speechInput.nonAdministratorSpeakerWindowCount,
+                distinctRegisteredSpeakerCount: speechInput.distinctRegisteredSpeakerCount
+            )
+            if shouldReconfirmAdministrator {
+                requestAdministratorReconfirmationAfterVoiceMismatch()
+                return
+            }
+
             if !transcript.isEmpty {
                 inputText = transcript
                 hasPendingSpeechSpeakerResult = true
@@ -1013,6 +1042,19 @@ final class AssistantViewModel: ObservableObject {
 
     func useSpeechTranscript() {
         stopSpeechInput()
+    }
+
+    /// A voice mismatch never grants a guest access to administrator data.
+    /// Lock first, then show and (when context permits) speak a neutral recheck prompt.
+    private func requestAdministratorReconfirmationAfterVoiceMismatch() {
+        guard administratorAuthenticator.isAuthenticated else { return }
+        pendingConversationScopeNotice = """
+        すみません、いつもと声が違うように聞こえました。念のため管理者専用情報を保護するため、管理者セッションをロックしました。管理者本人でしょうか？ ご本人であれば、右上の鍵アイコンからiPhone本体の本人確認と声の確認をお願いします。
+        """
+        currentSpeakerRecognition = nil
+        hasPendingSpeechSpeakerResult = false
+        inputText = ""
+        administratorAuthenticator.lock()
     }
 
     func execute(_ action: any STLAAction) async {
@@ -1044,12 +1086,6 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
-
-    /// Locks administrator-only data when iOS sends the app to the background.
-    /// Returning to the app requires device-owner and voice verification again.
-    func lockAdministratorSessionForBackground() {
-        administratorAuthenticator.lock()
-    }
 
     /// Runs proactive check-ins only while the app is visibly active.
     /// iOS may suspend the app in the background, so this is intentionally not an always-on service.
