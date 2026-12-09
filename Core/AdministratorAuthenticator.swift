@@ -116,6 +116,7 @@ final class AdministratorAuthenticator: ObservableObject {
     }
 
     func identifyCurrentSpeaker() async -> SpeakerRecognition {
+        errorMessage = nil
         do {
             // Classification is returned to the view model so it can present a
             // clear re-check prompt before the administrator scope is discarded.
