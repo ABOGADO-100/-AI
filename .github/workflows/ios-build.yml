@@ -73,12 +73,13 @@ jobs:
             find "$APP_PATH" -type f -exec du -k {} + | sort -nr | head -20
           } | tee "$RUNNER_TEMP/stla-app-size.txt"
 
-      - name: Upload build log and size report
+      - name: Upload iPhone app and build reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: stla-ios-build-report
+          name: stla-iphone-build-output
           path: |
+            ${{ runner.temp }}/stla-app.zip
             ${{ runner.temp }}/stla-build.log
             ${{ runner.temp }}/stla-app-size.txt
           if-no-files-found: ignore
