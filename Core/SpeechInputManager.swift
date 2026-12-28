@@ -130,6 +130,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
             speakerWindowCollector = collector
 
             inputNode.removeTap(onBus: 0)
+            let silenceDetector = self.silenceDetector
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
                 request.append(buffer)
 
@@ -186,6 +187,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
             speakerWindowCollector?.clear()
             speakerWindowCollector = nil
             speakerWindowHandler = nil
+            onSilenceDetected = nil
+            silenceDetector.reset()
             speakerWindowResults.removeAll(keepingCapacity: false)
             detectedParticipantLabels.removeAll(keepingCapacity: false)
             sawUnknownSpeakerWindow = false
