@@ -107,9 +107,11 @@ final class VoiceIdentityManager: ObservableObject {
     ]
 
     let enrollmentPrompts: [EnrollmentPrompt] = [
-        EnrollmentPrompt(id: 1, text: "こんにちは、STLA。"),
+        EnrollmentPrompt(id: 1, text: "こんにちは、ストラ。"),
         EnrollmentPrompt(id: 2, text: "今日もよろしくお願いします。"),
-        EnrollmentPrompt(id: 3, text: "僕の声を覚えてください。")
+        EnrollmentPrompt(id: 3, text: "今日の予定を教えてください。"),
+        EnrollmentPrompt(id: 4, text: "これから作業を始めます。"),
+        EnrollmentPrompt(id: 5, text: "私の声を覚えてください。")
     ]
 
     private let keychainService = "com.stla.ai.voice-identity"
