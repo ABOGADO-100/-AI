@@ -9,6 +9,7 @@ struct ContentView: View {
     @State private var showingAdmin = false
     @State private var showingTranslation = false
     @State private var showingLocationSafety = false
+    @FocusState private var isComposerFocused: Bool
     @State private var conversationTranslationConfiguration = TranslationSession.Configuration(
         source: nil,
         target: Locale.Language(identifier: "ja"),
@@ -84,6 +85,7 @@ struct ContentView: View {
                     }
                     .padding()
                 }
+                .scrollDismissesKeyboard(.interactively)
 
                 if assistant.canRateLatestResponse {
                     HStack(spacing: 12) {
@@ -154,9 +156,20 @@ struct ContentView: View {
                     TextField("ストラに話しかける", text: $assistant.inputText, axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(1...4)
+                        .focused($isComposerFocused)
+                        .submitLabel(.send)
+                        .onSubmit {
+                            guard !assistant.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                  !assistant.isProcessing,
+                                  !assistant.speechInput.isListening,
+                                  !assistant.speechInput.isFinalizingSpeakerAnalysis else { return }
+                            assistant.send()
+                            isComposerFocused = false
+                        }
 
                     Button {
                         assistant.send()
+                        isComposerFocused = false
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 30))
@@ -179,6 +192,13 @@ struct ContentView: View {
             }
             .navigationTitle("ストラ")
             .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("キーボードを閉じる") {
+                        isComposerFocused = false
+                    }
+                }
+
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         assistant.voiceManager.contextSettings.publicPlaceQuietMode.toggle()
