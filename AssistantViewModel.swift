@@ -995,13 +995,18 @@ final class AssistantViewModel: ObservableObject {
         avatarMood = .focused
         currentSpeakerRecognition = nil
         speakerStatusMessage = nil
-        speechInput.startListening { [weak self] samples, sampleRate in
-            guard let self else { return .unknown }
-            return self.administratorAuthenticator.voiceIdentityManager.identifySpeaker(
-                in: samples,
-                sampleRate: sampleRate
-            )
-        }
+        speechInput.startListening(
+            onSpeakerWindow: { [weak self] samples, sampleRate in
+                guard let self else { return .unknown }
+                return self.administratorAuthenticator.voiceIdentityManager.identifySpeaker(
+                    in: samples,
+                    sampleRate: sampleRate
+                )
+            },
+            onSilenceDetected: { [weak self] in
+                self?.stopSpeechInput(autoSend: true)
+            }
+        )
         if !speechInput.isListening {
             avatarState = .idle
             avatarMood = .calm
@@ -1009,9 +1014,10 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
-    /// Stops the foreground microphone session and places the recognized text
-    /// in the composer. The user reviews the transcript and sends it manually.
-    func stopSpeechInput() {
+    /// Stops the foreground microphone session. When autoSend is true, a
+    /// detected one-second pause submits the recognized utterance after speaker
+    /// analysis has completed.
+    func stopSpeechInput(autoSend: Bool = false) {
         let transcript = speechInput.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         speechInput.stopListening()
         currentSpeakerRecognition = nil
@@ -1042,6 +1048,9 @@ final class AssistantViewModel: ObservableObject {
                 hasPendingSpeechSpeakerResult = false
             }
             speakerStatusMessage = speechInput.speakerRecognitionStatus
+            if autoSend && !transcript.isEmpty {
+                send()
+            }
         }
     }
 
