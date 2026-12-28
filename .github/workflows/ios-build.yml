@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev/phase-1-local-assistant
+      - feature/phase-2-voice-turn-detection
   pull_request:
     branches:
       - main
