@@ -29,6 +29,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
     private var inputTapInstalled = false
     private var audioSessionActivated = false
     private var speakerSessionID: UUID?
+    private let silenceDetector = SpeechSilenceDetector()
+    private var onSilenceDetected: (@MainActor () -> Void)?
     private var speakerWindowResults: [SpeakerRecognition] = []
     private var detectedParticipantLabels: [String: String] = [:]
     private var sawUnknownSpeakerWindow = false
@@ -68,7 +70,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
     }
 
     func startListening(
-        onSpeakerWindow: @escaping @MainActor ([Float], Double) -> SpeakerRecognition
+        onSpeakerWindow: @escaping @MainActor ([Float], Double) -> SpeakerRecognition,
+        onSilenceDetected: @escaping @MainActor () -> Void = {}
     ) {
         guard !isListening else { return }
         guard permissionsGranted else {
@@ -89,6 +92,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
         transcript = ""
         errorMessage = nil
         speakerWindowHandler = onSpeakerWindow
+        self.onSilenceDetected = onSilenceDetected
+        silenceDetector.reset()
         speakerWindowResults = []
         detectedParticipantLabels.removeAll(keepingCapacity: false)
         sawUnknownSpeakerWindow = false
@@ -132,6 +137,19 @@ final class SpeechInputManager: NSObject, ObservableObject {
                 let count = Int(buffer.frameLength)
                 let samples = Array(UnsafeBufferPointer(start: channel, count: count))
                 let windows = collector.append(samples)
+
+                if silenceDetector.consume(samples) {
+                    Task { @MainActor [weak self] in
+                        guard let self,
+                              self.speakerSessionID == sessionID,
+                              self.isListening else { return }
+                        if self.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            self.silenceDetector.rearm()
+                        } else {
+                            self.onSilenceDetected?()
+                        }
+                    }
+                }
 
                 for window in windows {
                     Task { @MainActor [weak self, window, collector] in
@@ -178,6 +196,7 @@ final class SpeechInputManager: NSObject, ObservableObject {
 
     func stopListening() {
         isListening = false
+        onSilenceDetected = nil
         stopAudioCapture()
 
         // Discard any incomplete sample window. Only complete windows are used
@@ -259,6 +278,8 @@ final class SpeechInputManager: NSObject, ObservableObject {
         pendingSpeakerAnalysisCollector = nil
         isFinalizingSpeakerAnalysis = false
         speakerWindowHandler = nil
+        onSilenceDetected = nil
+        silenceDetector.reset()
         speakerWindowResults.removeAll(keepingCapacity: false)
         detectedParticipantLabels.removeAll(keepingCapacity: false)
         sawUnknownSpeakerWindow = false
@@ -337,6 +358,53 @@ final class SpeechInputManager: NSObject, ObservableObject {
             speakerRecognitionStatus = "\(person.displayName)さん（\(person.relationship.displayName)）の声と複数区間で一致する候補を確認しました。"
         case .unknown, .ambiguous:
             speakerRecognitionStatus = "第三者として扱います。"
+        }
+    }
+}
+
+/// Detects a one-second quiet interval after speech using short RMS windows.
+/// Audio samples are processed in memory only; no recording is persisted.
+private final class SpeechSilenceDetector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var hasDetectedSpeech = false
+    private var lastSpeechTime: TimeInterval = 0
+    private var didTrigger = false
+    private let speechThreshold: Float = 0.012
+
+    func reset() {
+        lock.withLock {
+            hasDetectedSpeech = false
+            lastSpeechTime = 0
+            didTrigger = false
+        }
+    }
+
+    func rearm() {
+        lock.withLock {
+            didTrigger = false
+            lastSpeechTime = ProcessInfo.processInfo.systemUptime
+        }
+    }
+
+    func consume(_ samples: [Float]) -> Bool {
+        guard !samples.isEmpty else { return false }
+        let meanSquare = samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)
+        let rms = sqrt(meanSquare)
+        let now = ProcessInfo.processInfo.systemUptime
+
+        return lock.withLock {
+            if rms >= speechThreshold {
+                hasDetectedSpeech = true
+                lastSpeechTime = now
+                didTrigger = false
+                return false
+            }
+
+            guard hasDetectedSpeech,
+                  !didTrigger,
+                  now - lastSpeechTime >= 1.0 else { return false }
+            didTrigger = true
+            return true
         }
     }
 }
